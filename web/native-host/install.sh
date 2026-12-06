@@ -9,7 +9,7 @@
 set -eu
 
 # Store-published IDs, always allowed. Fill in once the extension is published.
-STORE_IDS=""
+STORE_IDS="dihaladdklfbclecpaopffdgpoccjigi"  # Chrome Web Store
 
 set -f  # Never expand an ID as a filesystem pattern.
 ORIGINS=""

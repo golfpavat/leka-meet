@@ -39,7 +39,7 @@ $ErrorActionPreference = 'Stop'
 $HostName = 'com.meet_transcriber.native_host'
 
 # Store-published ids, always allowed. Fill in once the extension is published.
-$StoreIds = @()
+$StoreIds = @('dihaladdklfbclecpaopffdgpoccjigi')  # Chrome Web Store
 
 $Ids = @(($StoreIds + $ExtensionId) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 if (-not $Ids.Count) { throw "Pass -ExtensionId <id>[,<id>...] (find it at chrome://extensions with Developer mode on)." }
