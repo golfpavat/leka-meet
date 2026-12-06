@@ -1,4 +1,4 @@
-// Float32 PCM -> 16-bit mono WAV (RIFF). Mirrors t3code's speech pipeline.
+// Float32 PCM -> 16-bit mono WAV (RIFF).
 
 export function encodeWav(float32, sampleRate) {
   const numSamples = float32.length;

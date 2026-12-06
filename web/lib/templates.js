@@ -1,6 +1,5 @@
 // Summary templates: what the summary of a meeting should contain, section by section.
-// The idea (a template = named sections, each with an instruction and a format) comes from
-// Meetily (github.com/Zackriya-Solutions/meetily, MIT); the templates here are our own.
+// A template is a set of named sections, each with an instruction and a format.
 // Pure data + helpers; shared by the extension pages and the background, both builds.
 
 export const SECTION_FORMATS = Object.freeze({

@@ -148,7 +148,7 @@ function runCli(command, args, { input = '', timeoutMs = DEFAULT_TIMEOUT_MS, cwd
 
 function cleanup(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
 
-// ---------------- provider invocations (modeled on t3code) ----------------
+// ---------------- provider invocations ----------------
 
 async function listCodexMcpServers(codexBin, tmp) {
   try {
@@ -165,7 +165,7 @@ async function completeCodex({ model, system, prompt, timeoutMs }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'meet-transcriber-'));
   try {
     const args = ['exec'];
-    // disable MCP servers + plugins + apps + hooks for safety (t3code pattern)
+    // disable MCP servers + plugins + apps + hooks for safety
     const mcpNames = await listCodexMcpServers(codexBin, tmp);
     if (mcpNames.length) {
       const table = `mcp_servers={${mcpNames.map((n) => `${JSON.stringify(n)}={enabled=false}`).join(',')}}`;

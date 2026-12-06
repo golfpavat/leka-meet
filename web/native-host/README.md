@@ -10,7 +10,7 @@ Chrome extensions **cannot spawn processes**. To use a local **Codex**, **Claude
 - Messages:
   - `{ "type": "ping" }` → `{ ok, version, node, platform, available: { codex, claude, gemini } }`
   - `{ "type": "complete", "provider": "codex"|"claude"|"gemini", "model": "", "system": "...", "prompt": "...", "timeoutMs": 180000 }` → `{ ok, text } | { ok:false, error }`
-- Spawns CLIs **safely** (modeled on t3code's provider implementation):
+- Spawns CLIs **safely**:
   - `spawn(command, args, { shell: false })` — **never a shell**, no argv injection.
   - **Allowlist** `codex | claude | gemini`; anything else rejected.
   - Codex and Claude receive the prompt on **stdin**. Gemini receives it as a command-line argument; `model` sanitized (no leading `-`, no `..`, no whitespace).
@@ -24,8 +24,8 @@ Chrome extensions **cannot spawn processes**. To use a local **Codex**, **Claude
 - **Codex** (verified against `codex-cli 0.174.0` on this machine):
   `codex exec [--config …disable MCP/plugins/apps/hooks…] --ephemeral --skip-git-repo-check -s read-only -C <tmp> [--model M] --output-last-message <tmp> -`, prompt on stdin. MCP servers are listed (`codex mcp list --json`) and disabled individually. Reads `<tmp>` last-message file.
 - **Claude** (verified against Claude Code `2.1.337` on this machine):
-  `claude -p --output-format json --tools '' --strict-mcp-config --mcp-config <empty.json> --setting-sources '' --disable-slash-commands --no-session-persistence --permission-mode dontAsk [--append-system-prompt S] [--model M]`, prompt on stdin. Parses `.result` from the JSON envelope. (t3code also supports `--json-schema`; we ask for JSON in the prompt and parse leniently.)
-- **Gemini CLI** (`gemini` not installed on this machine — **unverified**): `gemini -p <prompt> --output-format json [-m M]`, parses `.response`. We do **not** pass any auto-approval flag. Verify flag names for your installed Gemini CLI version. **(t3code runs Gemini CLI over ACP; this host uses simple one-shot `-p`.)**
+  `claude -p --output-format json --tools '' --strict-mcp-config --mcp-config <empty.json> --setting-sources '' --disable-slash-commands --no-session-persistence --permission-mode dontAsk [--append-system-prompt S] [--model M]`, prompt on stdin. Parses `.result` from the JSON envelope. We ask for JSON in the prompt and parse leniently.
+- **Gemini CLI** (`gemini` not installed on this machine — **unverified**): `gemini -p <prompt> --output-format json [-m M]`, parses `.response`. We do **not** pass any auto-approval flag. Verify flag names for your installed Gemini CLI version. This host uses a simple one-shot `-p`.
 
 ## ⚠️ Security: meeting transcripts are UNTRUSTED input
 
