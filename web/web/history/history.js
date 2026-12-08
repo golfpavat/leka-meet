@@ -1,0 +1,826 @@
+import { MSG, SOURCE, PROVIDER_DEFAULTS } from '../lib/types.js';
+import { APP_NAME, APP_FOLDER } from '../lib/brand.js';
+import { getRecording, putRecording, recordingBytes } from '../lib/recordings.js';
+import { createFeedback, feedbackError } from '../sidepanel/feedback.js';
+import { fillTemplateSelect } from '../templates/picker.js';
+import { applyIcons } from '../sidepanel/icons.js';
+import { speakersOf, stepsForFixes, countTerm, fixedPieces } from '../lib/corrections.js';
+import { fillLanguageSelect, languageLabel } from '../lib/languages.js';
+import { profileText, settingsAiText } from '../lib/ai-profiles.js';
+import { sessionsFromFiles, sessionsFromDirectory, sessionsFromJsonFiles, backupFile } from '../lib/saved-sessions.js';
+// set a button's text and keep its icon
+const label = (el, text) => { el.textContent = text; applyIcons(el.parentElement || document); };
+
+const $ = id => document.getElementById(id);
+const article = document.querySelector('article');
+const mobile = matchMedia('(max-width: 720px)');
+const announce = text => { $('announce').textContent = text; };
+const fb = createFeedback({ errorsEl: $('errors'), announce });
+const bind = (button, fn) => button.addEventListener('click', () => fb.act(button, fn));
+const participantIndex = new Map();
+let rows = [], selected = '', current = null, hasAudio = false, view = 'summary';
+let request = 0, listRequest = 0, deleteTimer, armedId, ingesting = '', indexing = false;
+const showDownloads = new Set(); // sessions whose saved folder couldn't be opened: offer downloads instead
+let settings = null;              // for the summary templates
+const templateChoice = new Map(); // session id -> template picked here (else the one it was summarized with)
+const languageChoice = new Map(); // session id -> summary language picked here (else the one it was summarized in, else Settings)
+const aiChoice = new Map();       // session id -> saved model picked here ('' = Settings' provider)
+let contentSig = '';               // what #content shows now (see content())
+let editing = null;                // { id, view } while lines are being corrected
+
+async function send(type, fields = {}) {
+  const reply = await chrome.runtime.sendMessage({ type, ...fields });
+  if (!reply) throw new Error('The session service did not reply.');
+  // Folder actions reply { ok: false, reason, error? }: callers branch on reason, so keep it.
+  if (reply.error && !reply.reason) throw new Error(reply.error);
+  return reply;
+}
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+const title = s => s.title || s.meetingCode || 'Untitled meeting';
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+function timing(s) {
+  if (!s.startedAt) return '';
+  const start = new Date(s.startedAt).getTime();
+  if (!Number.isFinite(start)) return '';
+  const end = s.endedAt ? new Date(s.endedAt).getTime() : s.status === 'recording' ? Date.now() : NaN;
+  const minutes = Math.max(0, Math.round((end - start) / 60000));
+  return [dateFormat.format(start), Number.isFinite(minutes) && (minutes < 1 ? '<1 min' : minutes + ' min')].filter(Boolean).join(' · ');
+}
+function status(s) {
+  const p = s.post;
+  if (s.status === 'recording') return 'Recording…';
+  if (p?.step === 'transcribing') return p.progress?.total ? `Transcribing ${p.progress.done}/${p.progress.total}…` : 'Transcribing…';
+  return ({ 'waiting-recording': 'Waiting for recording…', cleaning: 'Cleaning speakers…', summarizing: 'Summarizing…', done: 'Done', error: 'Processing failed' })[p?.step] || '';
+}
+function busy(s) {
+  return s.status === 'recording' || ['waiting-recording','transcribing','cleaning','summarizing'].includes(s.post?.step);
+}
+function list() {
+  const focused = document.activeElement.dataset.session;
+  const filter = $('search').value.trim().toLocaleLowerCase();
+  const visible = rows.filter(s => [s.title, s.meetingCode, ...(s.participants || participantIndex.get(s.id) || [])].join(' ').toLocaleLowerCase().includes(filter));
+  $('count').textContent = visible.length;
+  const buttons = visible.map(s => {
+    const b = el('button', null, 'session'); b.type = 'button'; b.dataset.session = s.id;
+    b.setAttribute('aria-current', String(selected === s.id));
+    b.append(el('strong', title(s)), el('small', timing(s)));
+    const badges = el('span', null, 'badges');
+    for (const label of [s.hasSummary && 'Summary', s.segmentCount && 'Transcript ' + s.segmentCount, s.hasRecording && 'Audio', status(s)]) {
+      if (label) badges.append(el('span', label, 'badge'));
+    }
+    if (badges.childElementCount) b.append(badges);
+    bind(b, async () => {
+      history.pushState(null, '', '#' + encodeURIComponent(s.id));
+      await openSession(s.id, true);
+      return false;
+    });
+    return b;
+  });
+  $('sessions').replaceChildren(...(buttons.length ? buttons : [el('p', rows.length ? 'No meetings match your search.' : `No meetings yet. Start one from the ${APP_NAME} panel on your Google Meet tab; it shows up here when it ends. Have a backup or a saved folder? Press “Import” or “Load from folder”.`, 'empty')]));
+  if (focused) buttons.find(b => b.dataset.session === focused)?.focus({ preventScroll: true });
+}
+// Older list rows omit participants. Fetch missing names only while searching.
+async function indexNames() {
+  if (indexing) return;
+  indexing = true;
+  try {
+    for (const row of rows) {
+      if (!$('search').value.trim()) break;
+      if (!row.participants && !participantIndex.has(row.id)) {
+        const { session } = await send(MSG.GET_SESSION, { id: row.id });
+        participantIndex.set(row.id, session?.participants || []);
+        list();
+      }
+    }
+  } catch (err) { fb.showError(err); }
+  finally { indexing = false; }
+}
+function hashId() {
+  try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; }
+}
+function disarm() {
+  clearTimeout(deleteTimer); armedId = null; label($('delete'), 'Delete session');
+}
+async function openSession(id, focus = false) {
+  const version = ++request;
+  if (id !== selected) {
+    $('file').oncancel?.();
+    current = null; article.hidden = true; disarm(); fb.clearError();
+    editing = null; closeNames();
+  }
+  selected = id;
+  document.body.classList.toggle('detail', Boolean(hashId() && id));
+  $('placeholder').hidden = !article.hidden;
+  $('placeholder').textContent = id ? 'Loading meeting…' : 'Pick a meeting to see its summary and transcript.';
+  list();
+  if (!id) return;
+  const { session, hasRecording } = await send(MSG.GET_SESSION, { id });
+  if (version !== request) return;
+  if (!session) throw feedbackError('Session unavailable', ['Choose another session from the list.']);
+  if (!current) view = session.summary ? 'summary' : session.cleaned ? 'cleaned' : 'transcript';
+  current = session; hasAudio = hasRecording;
+  participantIndex.set(id, session.participants || []);
+  article.hidden = false; $('placeholder').hidden = true;
+  render();
+  if (focus) $('title').focus();
+}
+function selectedFromLocation() {
+  const id = hashId();
+  if (rows.some(row => row.id === id)) return id;
+  if (id) history.replaceState(null, '', location.pathname + location.search);
+  return mobile.matches ? '' : rows[0]?.id || '';
+}
+async function refresh(changed = null) {
+  const version = ++listRequest;
+  const result = await send(MSG.LIST_SESSIONS);
+  if (version !== listRequest) return;
+  rows = result.sessions;
+  const id = selectedFromLocation();
+  if (!changed || !current || selected !== id || changed.has(id)) await openSession(id);
+  else list();
+  if ($('search').value.trim()) await indexNames();
+}
+// Text with the user's word fixes highlighted (and their note on hover).
+function fixed(text) {
+  return fixedPieces(text, current?.corrections).map((p) => {
+    if (!p.fix) return p.text;
+    const m = el('mark', p.text, p.fix.from === p.fix.to ? 'fixed noted' : 'fixed');
+    m.title = [p.fix.from !== p.fix.to ? `Fixed: was “${p.fix.from}”` : '', p.fix.note].filter(Boolean).join(' · ');
+    return m;
+  });
+}
+function bold(node, text) {
+  for (const part of text.split(/(\*\*[^*]+\*\*)/g)) {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) { const b = el('strong'); b.append(...fixed(part.slice(2, -2))); node.append(b); }
+    else node.append(...fixed(part));
+  }
+}
+function markdown(text) {
+  const fragment = document.createDocumentFragment();
+  let ul, paragraph;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = /^(#{1,6})\s+(.+)/.exec(line);
+    const item = /^\s*[-*]\s+(.+)/.exec(line);
+    if (!line.trim()) { ul = paragraph = null; continue; }
+    if (item) {
+      paragraph = null;
+      if (!ul) { ul = el('ul'); fragment.append(ul); }
+      const li = el('li'); bold(li, item[1]); ul.append(li);
+    } else if (heading) {
+      ul = paragraph = null;
+      const h = el('h' + Math.min(6, heading[1].length + 2)); bold(h, heading[2]); fragment.append(h);
+    } else {
+      ul = null;
+      if (!paragraph) { paragraph = el('p'); fragment.append(paragraph); }
+      else paragraph.append(' ');
+      bold(paragraph, line);
+    }
+  }
+  return fragment;
+}
+function stamp(ms) {
+  const sec = Math.floor(ms / 1000);
+  return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+}
+// ---------- corrections ----------
+// The lines the current view shows, or null; a cleaned transcript may be plain text only.
+function viewLines() {
+  if (view === 'cleaned') return current.cleaned?.segments?.length ? current.cleaned.segments : null;
+  if (view === 'transcript') return current.segments?.length ? current.segments : null;
+  return null;
+}
+const viewRaw = () => view === 'cleaned' && !current.cleaned?.segments?.length && typeof current.cleaned?.raw === 'string';
+function nameList() {
+  let dl = $('speaker-names');
+  if (!dl) { dl = el('datalist'); dl.id = 'speaker-names'; document.body.append(dl); }
+  dl.replaceChildren(...speakersOf(current).map((n) => { const o = el('option'); o.value = n; return o; }));
+}
+function editor(body) {
+  body.replaceChildren(); contentSig = ''; // the next normal view draws afresh
+  body.dataset.editing = `${editing.id}:${editing.view}`;
+  if (viewRaw()) {
+    const t = el('textarea', null, 'edit-raw'); t.id = 'edit-raw'; t.value = current.cleaned.raw;
+    t.setAttribute('aria-label', 'Cleaned transcript'); body.append(t); return;
+  }
+  nameList();
+  viewLines().forEach((line, i) => {
+    const row = el('div', null, 'edit-line');
+    row.append(Number.isFinite(line.startMs) ? el('time', stamp(line.startMs)) : el('span'));
+    const who = el('input'); who.value = line.speaker || ''; who.setAttribute('list', 'speaker-names'); who.dataset.part = 'speaker';
+    who.setAttribute('aria-label', `Speaker, line ${i + 1}`); who.autocomplete = 'off';
+    const text = el('textarea'); text.value = line.text || ''; text.dataset.part = 'text'; text.rows = 1;
+    text.setAttribute('aria-label', `Text, line ${i + 1}`);
+    row.append(who, text); body.append(row);
+  });
+}
+function readEditor() {
+  const body = $('content');
+  if (viewRaw()) return { cleanedRaw: $('edit-raw').value };
+  const lines = [...body.querySelectorAll('.edit-line')].map((r) => ({ speaker: r.querySelector('[data-part=speaker]').value, text: r.querySelector('[data-part=text]').value }));
+  return editing.view === 'cleaned' ? { cleanedSegments: lines } : { segments: lines };
+}
+function fixTools(locked) {
+  const isEditing = !!editing;
+  $('fix-names').hidden = isEditing || !speakersOf(current).length;
+  $('fix-names').disabled = locked;
+  $('edit-text').hidden = isEditing || !(viewLines() || viewRaw());
+  $('fix-text').hidden = isEditing || !hasText(current);
+  $('fix-text').disabled = locked;
+  if (isEditing || $('term-panel').dataset.session !== current.id) closeTerm(); // another meeting: start over
+  renderFixes();
+  $('edit-text').disabled = locked;
+  $('save-text').hidden = $('cancel-text').hidden = !isEditing;
+  $('save-text').disabled = locked;
+  for (const b of document.querySelectorAll('[data-view]')) b.disabled = isEditing;
+  // a summary written before the fixes: offer to write it again from the fixed text
+  const stale = current.summaryStale || (current.cleanedStale && !current.summary);
+  $('fix-note').hidden = !stale || isEditing;
+  if (stale) {
+    $('fix-note-text').textContent = current.summary
+      ? 'You fixed the transcript after this summary was written.'
+      : 'The cleaned transcript was written before your fixes.';
+    label($('fix-summarize'), current.summary ? 'Summarize with fixes' : 'Clean again');
+    $('fix-summarize').disabled = locked;
+  }
+}
+const hasText = (s) => !!(s.segments?.length || s.cleaned?.segments?.length || s.cleaned?.raw || s.summary || s.chat?.length);
+// The word fixes and notes this meeting has, newest first.
+function renderFixes() {
+  const list = (current.corrections || []).slice().reverse();
+  $('fixes').hidden = !list.length || !!editing;
+  if (!list.length) return;
+  $('fixes-summary').textContent = `Your fixes (${list.length})`;
+  $('fixes-list').replaceChildren(...list.map((c) => {
+    const li = el('li');
+    if (c.from !== c.to) li.append('“', el('del', c.from), '” → “', el('strong', c.to), '”');
+    else li.append('“', el('strong', c.from), '”');
+    const meta = [c.from !== c.to ? `${c.count} place${c.count === 1 ? '' : 's'}` : 'note', c.note].filter(Boolean).join(' · ');
+    li.append(' ', el('span', meta, 'fix-meta'));
+    return li;
+  }));
+}
+function closeTerm() {
+  $('term-panel').hidden = true;
+  $('fix-text').setAttribute('aria-expanded', 'false');
+}
+function termCount() {
+  const from = $('term-from').value.trim();
+  const to = $('term-to').value.trim();
+  const out = $('term-count'); delete out.dataset.none;
+  label($('save-term'), to ? 'Fix everywhere' : 'Add note');
+  if (!from) { out.textContent = ''; return 0; }
+  const c = countTerm(current, from, $('term-case').checked);
+  if (!c.total) { out.textContent = 'Not found in this meeting.'; out.dataset.none = ''; return 0; }
+  const where = [['summary', c.summary], ['transcript', c.transcript], ['cleaned transcript', c.cleaned], ['chat', c.chat]].filter(([, n]) => n).map(([w, n]) => `${w} ${n}`);
+  out.textContent = `Found in ${c.total} place${c.total === 1 ? '' : 's'}: ${where.join(', ')}.`;
+  return c.total;
+}
+function openTerm(text = '') {
+  closeNames();
+  $('term-from').value = text; $('term-to').value = ''; $('term-note').value = ''; $('term-case').checked = false;
+  $('term-panel').hidden = false; $('term-panel').dataset.session = current.id;
+  $('fix-text').setAttribute('aria-expanded', 'true');
+  termCount();
+  (text ? $('term-to') : $('term-from')).focus();
+}
+function closeNames() {
+  $('names-panel').hidden = true;
+  $('fix-names').setAttribute('aria-expanded', 'false');
+}
+function openNames() {
+  closeTerm();
+  const list = $('names-list');
+  list.replaceChildren();
+  speakersOf(current).forEach((name, i) => {
+    const id = `name-${i}`;
+    const l = el('label', name); l.htmlFor = id;
+    const input = el('input'); input.id = id; input.value = name; input.dataset.from = name; input.autocomplete = 'off';
+    list.append(l, input);
+  });
+  $('names-panel').hidden = false;
+  $('fix-names').setAttribute('aria-expanded', 'true');
+  list.querySelector('input')?.focus();
+}
+
+function content() {
+  const body0 = $('content');
+  if (editing) {
+    if (body0.dataset.editing !== `${editing.id}:${editing.view}`) editor(body0);
+    $('copy').hidden = true;
+    return;
+  }
+  delete body0.dataset.editing;
+  // unchanged content stays as it is, so a selection (Fix this) and the scroll survive background updates
+  const shows = view === 'chat' ? current.chat : view === 'summary' ? [current.summary, current.summaryTemplate?.name, current.summaryLanguage, current.summaryAi?.name] : view === 'cleaned' ? current.cleaned : current.segments;
+  const sig = JSON.stringify([current.id, view, shows ?? null, current.corrections || null]);
+  if (contentSig === sig && body0.childNodes.length) return;
+  contentSig = sig;
+  if (view === 'chat') {
+    body0.replaceChildren();
+    for (const m of current.chat || []) {
+      const p = el('p');
+      if (m.time) p.append(el('time', m.time));
+      p.append(el('strong', (m.sender || 'Unknown') + ': '), ...fixed(m.text || '')); body0.append(p);
+    }
+    if (!current.chat?.length) body0.append(el('p', 'No chat messages.', 'empty'));
+    for (const b of document.querySelectorAll('[data-view]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.view === view));
+      if (b.dataset.view === view) body0.setAttribute('aria-label', b.textContent);
+    }
+    label($('copy'), 'Copy chat');
+    $('copy').hidden = !current.chat?.length;
+    return;
+  }
+  const cleaned = view === 'cleaned';
+  const summary = view === 'summary';
+  const text = summary ? current.summary : cleaned && current.cleaned?.raw;
+  const segments = cleaned ? current.cleaned?.segments : current.segments;
+  const body = $('content');
+  body.replaceChildren();
+  if (summary && text) {
+    const used = [current.summaryTemplate?.name && `Template: ${current.summaryTemplate.name}`, current.summaryLanguage && `Language: ${languageLabel(current.summaryLanguage)}`, current.summaryAi?.name && `AI: ${current.summaryAi.name}${current.summaryAi.model && !current.summaryAi.name.includes(current.summaryAi.model) ? ` (${current.summaryAi.model})` : ''}`].filter(Boolean).join(' · ');
+    if (used) body.append(el('p', used, 'template-used'));
+    body.append(markdown(text));
+  }
+  else if (!summary && segments?.length) {
+    for (const s of segments) {
+      const p = el('p');
+      if (Number.isFinite(s.startMs)) p.append(el('time', stamp(s.startMs)));
+      p.append(el('strong', (s.speaker || 'Unknown') + ': '), ...fixed(s.text || '')); body.append(p);
+    }
+  } else if (text) { const p = el('p'); p.append(...fixed(text)); body.append(p); }
+  else body.append(el('p', summary ? 'No summary yet.' : cleaned ? 'No cleaned transcript yet.' : 'No transcript yet. Transcribe the recording, or load it from disk.', 'empty'));
+  for (const b of document.querySelectorAll('[data-view]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.view === view));
+    if (b.dataset.view === view) body.setAttribute('aria-label', b.textContent);
+  }
+  label($('copy'), summary ? 'Copy summary' : 'Copy transcript');
+  $('copy').hidden = !(text || (!summary && segments?.length));
+}
+function render() {
+  const s = current;
+  const locked = busy(s) || ingesting === s.id;
+  $('title').textContent = title(s);
+  $('source').textContent = s.source === SOURCE.TAB_AUDIO ? 'Tab audio' : 'Meet captions';
+  $('date').textContent = timing(s);
+  // saved to the output folder: open that folder instead of downloading copies
+  const saved = !!s.savedFolder && !showDownloads.has(s.id);
+  $('saved').hidden = !s.savedFolder;
+  $('saved-folder').textContent = s.savedFolder || '';
+  $('downloads-block').hidden = saved;
+  $('delete').dataset.files = s.savedFolder ? 'true' : '';
+  const failed = s.post?.step === 'error';
+  $('post').classList.toggle('error-card', failed);
+  const message = failed ? 'Processing failed. ' + (s.post.error || '') + ' Check provider settings and retry the action.' : status(s);
+  if ($('post').textContent !== message) $('post').textContent = message;
+  $('load').hidden = hasAudio;
+  $('load').disabled = locked;
+  $('combined').hidden = !hasAudio;
+  $('combined').disabled = $('transcribe').disabled = locked || !hasAudio;
+  $('clean').disabled = locked || !s.segments?.length;
+  $('summarize').disabled = locked || !(s.segments?.length || s.chat?.length);
+  const chatTab = document.querySelector('[data-view=chat]');
+  chatTab.hidden = !s.chat?.length;
+  chatTab.textContent = s.chat?.length ? `Chat (${s.chat.length})` : 'Chat';
+  if (view === 'chat' && !s.chat?.length) view = 'summary';
+  $('delete').disabled = locked;
+  $('download-md').disabled = !s.summary;
+  $('download-wav').disabled = !hasAudio;
+  fillTemplateSelect($('template'), settings, templateChoice.get(s.id) || s.summaryTemplate?.id);
+  fillLanguageSelect($('summary-lang'), languageChoice.get(s.id) ?? s.summaryLanguage ?? settings?.summaryLanguage ?? '');
+  $('summary-lang').disabled = locked;
+  fillAiSelect($('summary-ai'), aiChoice.get(s.id) ?? '');
+  $('summary-ai').disabled = locked;
+  for (const id of ['template', 'summary-lang', 'summary-ai']) fullTitle($(id));
+  $('template').disabled = locked;
+  fixTools(locked);
+  content();
+}
+// A narrow menu can cut its text short: the tooltip shows all of it.
+function fullTitle(select) { const o = select.selectedOptions[0]; select.title = o ? (o.title || o.textContent) : ''; }
+// Settings' provider first, then the saved models (lib/ai-profiles.js). A choice that was deleted falls back to Settings.
+function fillAiSelect(select, wanted) {
+  const profiles = settings?.aiProfiles || [];
+  const d = PROVIDER_DEFAULTS[settings?.provider] || {};
+  const model = settings?.providers?.[settings?.provider]?.model || d.model || d.label || 'not set';
+  const options = [['', `Default · ${model}`], ...profiles.map((p) => [p.id, profileText(p)])];
+  const sig = JSON.stringify(options);
+  if (select.dataset.sig !== sig) {
+    select.replaceChildren(...options.map(([value, text]) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; }));
+    select.options[0].title = settingsAiText(settings); // "From Settings: provider · model"
+    select.dataset.sig = sig;
+  }
+  select.value = profiles.some((p) => p.id === wanted) ? wanted : '';
+  $('ai-pick').hidden = !profiles.length; // nothing to pick until one is saved
+}
+function savedDirectory() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('leka-meet', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('handles');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      try {
+        const get = db.transaction('handles').objectStore('handles').get('saveDir');
+        get.onsuccess = () => resolve(get.result);
+        get.onerror = () => reject(get.error);
+      } catch (err) { reject(err); }
+      finally { db.close(); }
+    };
+  });
+}
+async function savedWav(folder) {
+  const dir = await savedDirectory();
+  if (!dir) return;
+  const read = { mode: 'read' };
+  if (await dir.queryPermission(read) !== 'granted' && await dir.requestPermission(read) !== 'granted') return;
+  const sub = await dir.getDirectoryHandle(folder);
+  for (const name of ['recording.wav', 'recording.webm', 'recording.ogg']) {
+    try { return await (await sub.getFileHandle(name)).getFile(); } catch { /* try the next format */ }
+  }
+  return undefined;
+}
+function chooseFile() {
+  const input = $('file');
+  input.value = '';
+  return new Promise(resolve => {
+    const finish = () => {
+      input.hidden = true;
+      input.onchange = input.oncancel = null;
+      resolve(input.files[0]);
+    };
+    input.onchange = input.oncancel = finish;
+    // A directory permission prompt can consume the original click activation.
+    if (navigator.userActivation.isActive) input.click();
+    else { input.hidden = false; input.focus(); }
+  });
+}
+function readWav(buffer) {
+  const invalid = () => feedbackError('Unsupported WAV file', ['Choose a mono, 16-bit PCM WAV recording.']);
+  const d = new DataView(buffer);
+  const tag = pos => String.fromCharCode(...new Uint8Array(buffer, pos, 4));
+  if (d.byteLength < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw invalid();
+  let rate, start, size;
+  for (let pos = 12; pos + 8 <= d.byteLength;) {
+    const len = d.getUint32(pos + 4, true);
+    const offset = pos + 8;
+    if (tag(pos) === 'fmt ') {
+      if (len < 16 || offset + len > d.byteLength || d.getUint16(offset, true) !== 1 || d.getUint16(offset + 14, true) !== 16) throw invalid();
+      if (d.getUint16(offset + 2, true) !== 1) throw feedbackError('Only mono recordings are supported', ['Convert the recording to a mono, 16-bit PCM WAV and load it again.']);
+      rate = d.getUint32(offset + 4, true);
+    } else if (tag(pos) === 'data') {
+      start = offset; size = len || d.byteLength - offset; break;
+    }
+    pos = offset + len + (len % 2);
+  }
+  if (!rate || !size || size % 2 || start + size > d.byteLength) throw invalid();
+  // Store a canonical 44-byte header for the chunk transcriber. Some recorders
+  // add metadata before the samples or leave RIFF and data sizes unset.
+  let wav = buffer;
+  if (start !== 44 || start + size !== d.byteLength) {
+    wav = new ArrayBuffer(44 + size);
+    new Uint8Array(wav, 44).set(new Uint8Array(buffer, start, size));
+  }
+  const out = new DataView(wav);
+  out.setUint32(0, 0x52494646); out.setUint32(4, size + 36, true); out.setUint32(8, 0x57415645);
+  out.setUint32(12, 0x666d7420); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+  out.setUint32(36, 0x64617461); out.setUint32(40, size, true);
+  return { wav, sampleRate: rate, durationMs: Math.round(size * 500 / rate) };
+}
+// WAV is checked + normalised; compressed Opus (WebM/Ogg) is stored as-is for the STT.
+function readAudio(file, buffer) {
+  const head = String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength)));
+  if (head === 'RIFF') { const w = readWav(buffer); return { bytes: w.wav, mime: 'audio/wav', ext: 'wav', sampleRate: w.sampleRate, durationMs: w.durationMs }; }
+  if (head === '\x1aE\xdf\xa3') return { bytes: buffer, mime: 'audio/webm', ext: 'webm', sampleRate: 0, durationMs: 0 };
+  if (head === 'OggS') return { bytes: buffer, mime: 'audio/ogg', ext: 'ogg', sampleRate: 0, durationMs: 0 };
+  throw feedbackError('Unsupported recording file', ['Choose the meeting’s recording.wav, recording.webm or recording.ogg.'], file.name);
+}
+async function processSession(id, steps) {
+  // summarize with the template picked on this page
+  // and the AI picked here (Settings' provider when none); cleanup uses it too
+  await send(MSG.PROCESS_SESSION, { id, steps, profile: $('summary-ai').value || '', ...(steps.includes('summarize') ? { template: $('template').value || undefined, language: $('summary-lang').value } : {}) });
+  fb.toast('Processing started');
+  await refresh();
+}
+bind($('load'), async () => {
+  const s = current;
+  ingesting = s.id; render();
+  try {
+    let file;
+    if (s.savedFolder) {
+      try { file = await savedWav(s.savedFolder); }
+      catch { /* Missing directory, permission or file: allow a manual choice. */ }
+    }
+    if (selected !== s.id) return false;
+    file ||= await chooseFile();
+    if (!file || selected !== s.id) return false;
+    const audio = readAudio(file, await file.arrayBuffer());
+    const latest = await send(MSG.GET_SESSION, { id: s.id });
+    if (!latest.session || busy(latest.session) || latest.hasRecording) throw feedbackError('Session changed', ['Reopen the session and check its recording.']);
+    await putRecording(s.id, audio.bytes, { mime: audio.mime, ext: audio.ext, sampleRate: audio.sampleRate, durationMs: audio.durationMs, origin: 'file' });
+    if (selected === s.id) hasAudio = true;
+    await processSession(s.id, ['transcribe','summarize']);
+  } finally { ingesting = ''; if (current) render(); }
+});
+for (const [id, steps] of Object.entries({ combined: ['transcribe','summarize'], transcribe: ['transcribe'], clean: ['clean'], summarize: ['summarize'] })) {
+  bind($(id), () => processSession(current.id, steps));
+}
+// Open the session's folder in the file manager (via the native helper).
+bind($('open-folder'), async () => {
+  const s = current;
+  const r = await send(MSG.REVEAL_FOLDER, { id: s.id }).catch((err) => ({ ok: false, reason: 'failed', error: err.message }));
+  if (r.ok) { fb.toast('Folder opened'); return; }
+  showDownloads.add(s.id); render(); // downloads still work without the helper
+  throw folderError(r, s.savedFolder);
+});
+function folderError(r, folder) {
+  if (r.reason === 'no-helper' || r.reason === 'old-helper') {
+    return feedbackError(r.reason === 'old-helper' ? `Update the ${APP_NAME} helper` : `Opening folders needs the ${APP_NAME} helper`,
+      ['In the side panel, open Settings › AI provider › Local CLI › Set up the helper, and run its command.', `Or open your output folder and find “${folder}”.`], r.error);
+  }
+  if (r.reason === 'not-found') return feedbackError('Folder not found', ['It was moved, renamed or deleted.', 'Use the downloads below instead.'], r.error);
+  return feedbackError("Couldn't open the folder", [`Open your output folder and find “${folder}”.`], r.error);
+}
+
+// Saved files go with the session. With the native helper the folder is moved to
+// the Trash; without it the page can only delete it permanently, which the Delete
+// button says before you confirm. Either way only a folder whose marker names this
+// session and that holds nothing but the files this extension wrote is touched.
+const SESSION_FILES = new Set(['.leka-meet.json', 'leka-meet.json', 'cleaned.txt', 'summary.md', 'chat.txt', 'transcript.txt', 'transcript.vtt', 'transcript.srt', 'transcript.json', 'recording.wav', 'recording.webm', 'recording.ogg']);
+let helperCanTrash = null; // null = not checked yet
+let armedMode = 'trash';   // what the armed Delete button promised
+async function checkHelper() {
+  try {
+    const r = await chrome.runtime.sendNativeMessage('com.meet_transcriber.native_host', { type: 'ping' });
+    const [maj, min] = String(r?.version || '0.0').split('.').map(Number);
+    helperCanTrash = !!r?.ok && (maj > 0 || min >= 2);
+  } catch { helperCanTrash = false; }
+}
+const foreignFiles = (folder) => feedbackError("Didn't delete the saved folder", [`“${folder}” also holds files ${APP_NAME} didn't create.`, 'Move them out, then delete again.']);
+
+// The saved folder through the browser's folder access: 'missing' only on NotFoundError.
+async function browserFolder(s, mode) {
+  const dir = await savedDirectory().catch(() => null);
+  if (!dir) return { state: 'unknown' };
+  const perm = { mode };
+  if (await dir.queryPermission(perm) !== 'granted' && await dir.requestPermission(perm) !== 'granted') return { state: 'unknown' };
+  try { return { state: 'present', dir, sub: await dir.getDirectoryHandle(s.savedFolder) }; }
+  catch (err) { return { state: err?.name === 'NotFoundError' ? 'missing' : 'unknown', error: err }; }
+}
+
+async function deleteSavedFiles(s, mode) {
+  if (!s.savedFolder) return '';
+  const r = await send(MSG.TRASH_FOLDER, { id: s.id }).catch((err) => ({ ok: false, reason: 'failed', error: err.message }));
+  if (r.ok) return 'Saved files moved to Trash';
+  if (r.reason === 'refused') throw feedbackError("Didn't delete the saved folder", [`“${s.savedFolder}” has files ${APP_NAME} didn't create, or belongs to another meeting.`, 'Delete it yourself, then delete the session again.'], r.error);
+  if (r.reason === 'ambiguous') throw feedbackError('Several folders have this name', [`Delete the right “${s.savedFolder}” yourself, then delete the session again.`], r.error);
+  if (r.reason === 'not-found') {
+    // the helper only searches part of your home folder: ask the browser too
+    const f = await browserFolder(s, 'read');
+    if (f.state === 'present') throw feedbackError(`Couldn't find “${s.savedFolder}” to move it to Trash`, ['Delete it from your output folder yourself, then delete the session again.'], r.error);
+    // the chosen output folder may have changed since this meeting: "not here" isn't "gone"
+    return 'Saved files not found: if they still exist, delete them yourself';
+  }
+  if (r.reason !== 'no-helper' && r.reason !== 'old-helper') throw feedbackError("Couldn't move the files to Trash", ['Try again, or delete the folder yourself.'], r.error);
+  if (mode !== 'permanent') {
+    // the button promised Trash: never switch to permanent deletion without a new confirmation
+    helperCanTrash = false;
+    throw feedbackError('The Trash is not available now', [`The ${APP_NAME} helper did not answer.`, 'Press Delete again to delete the files permanently, or keep them.'], r.error);
+  }
+  // no helper: permanent delete (announced on the button). Firefox's background page
+  // deletes the files it downloaded; Chrome answers 'no-helper' again and the page
+  // deletes through its folder access instead.
+  const p = await send(MSG.TRASH_FOLDER, { id: s.id, permanent: true }).catch((err) => ({ ok: false, reason: 'failed', error: err.message }));
+  if (p.ok) return 'Saved files deleted permanently';
+  if (p.reason === 'not-found') return 'Saved files not found: if they still exist, delete them yourself';
+  if (p.reason !== 'no-helper' && p.reason !== 'old-helper') throw feedbackError("Couldn't delete the saved files", ['Try again, or delete the folder yourself.'], p.error);
+  const f = await browserFolder(s, 'readwrite');
+  if (f.state === 'missing') return 'Saved files not found: if they still exist, delete them yourself';
+  if (f.state !== 'present') throw feedbackError("Can't reach the saved files", ['Allow access to the output folder, or choose it again in the side panel.'], f.error?.message);
+  let marker = null;
+  for await (const [name, h] of f.sub.entries()) {
+    if (h.kind !== 'file' || !SESSION_FILES.has(name)) throw foreignFiles(s.savedFolder);
+    if (name === '.leka-meet.json' || name === 'leka-meet.json') { try { marker = JSON.parse(await (await h.getFile()).text()); } catch { marker = null; } }
+  }
+  if (marker?.sessionId !== s.id) throw feedbackError("Didn't delete the saved folder", [`“${s.savedFolder}” isn't marked as this meeting's folder.`, 'Delete it yourself, then delete the session again.']);
+  await f.dir.removeEntry(s.savedFolder, { recursive: true });
+  return 'Saved files deleted permanently';
+}
+
+bind($('delete'), async () => {
+  const id = current.id;
+  if (armedId !== id) {
+    armedId = id;
+    if (current.savedFolder && helperCanTrash == null) await checkHelper();
+    armedMode = helperCanTrash ? 'trash' : 'permanent';
+    const filesText = !current.savedFolder ? '' : helperCanTrash ? 'move saved files to Trash' : 'saved files are deleted permanently';
+    label($('delete'), filesText ? `Press again: delete, ${filesText}` : 'Press again to delete');
+    announce(filesText ? `Press again within three seconds to delete this session; its ${filesText.replace('saved files are', 'saved files will be')}.` : 'Press again within three seconds to delete this session and its recording.');
+    deleteTimer = setTimeout(disarm, 3000);
+    return false;
+  }
+  disarm();
+  const filesNote = await deleteSavedFiles(current, armedMode); // first: a failure keeps the session
+  await send(MSG.DELETE_SESSION, { id });
+  participantIndex.delete(id);
+  await refresh();
+  fb.toast(filesNote ? `Session deleted · ${filesNote}` : 'Session deleted');
+});
+for (const b of document.querySelectorAll('[data-view]')) bind(b, () => {
+  view = b.dataset.view; render(); return false;
+});
+bind($('fix-names'), () => {
+  if ($('names-panel').hidden) openNames(); else closeNames();
+  return false;
+});
+bind($('cancel-names'), () => { closeNames(); $('fix-names').focus(); return false; });
+$('names-panel').addEventListener('submit', (e) => {
+  e.preventDefault();
+  fb.act($('save-names'), async () => {
+    const renames = [...$('names-list').querySelectorAll('input')]
+      .map((i) => [i.dataset.from, i.value.trim()]).filter(([from, to]) => to && to !== from);
+    if (!renames.length) { closeNames(); return false; }
+    const id = current.id;
+    await send(MSG.EDIT_SESSION, { id, edit: { renames } });
+    closeNames();
+    await openSession(id);
+    fb.toast(renames.length === 1 ? 'Name fixed' : `${renames.length} names fixed`);
+    return true;
+  });
+});
+bind($('fix-text'), () => {
+  if ($('term-panel').hidden) openTerm(selectedText()); else closeTerm();
+  return false;
+});
+bind($('cancel-term'), () => { closeTerm(); $('fix-text').focus(); return false; });
+for (const id of ['term-from', 'term-to', 'term-case']) $(id).addEventListener('input', termCount);
+$('term-panel').addEventListener('submit', (e) => {
+  e.preventDefault();
+  fb.act($('save-term'), async () => {
+    const from = $('term-from').value.trim(); const to = $('term-to').value.trim(); const note = $('term-note').value.trim();
+    if (!from) throw feedbackError('Type the wrong text', ['Or select it in the summary, transcript or chat.'], '', { field: 'term-from' });
+    if (!to && !note) throw feedbackError('Type the right text, or a note', ['Leave “Right text” empty only to add a note.'], '', { field: 'term-to' });
+    if (!termCount()) throw feedbackError(`Couldn't find “${from}”`, ['Check the spelling, or untick “Match upper and lower case”.'], '', { field: 'term-from' });
+    const id = current.id;
+    const r = await send(MSG.EDIT_SESSION, { id, edit: { terms: [{ from, to: to || from, note, matchCase: $('term-case').checked }] } });
+    closeTerm();
+    await openSession(id);
+    const n = r.changed?.terms?.[0]?.count || 0;
+    fb.toast(to && to !== from ? `Fixed ${n} place${n === 1 ? '' : 's'}` : 'Note added');
+    return true;
+  });
+});
+// Select wrong text in the view: a "Fix this" button appears next to it.
+function selectedText() {
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount || !$('content').contains(sel.getRangeAt(0).commonAncestorContainer)) return '';
+  const t = sel.toString().replace(/\s+/g, ' ').trim();
+  return t.length <= 300 ? t : '';
+}
+function placeFixButton() {
+  const b = $('fix-selection');
+  const t = !editing && current && !busy(current) ? selectedText() : '';
+  if (!t) { b.hidden = true; return; }
+  const r = getSelection().getRangeAt(0).getBoundingClientRect();
+  b.hidden = false;
+  b.style.top = `${r.bottom + scrollY + 6}px`;
+  b.style.left = `${Math.max(8, Math.min(r.left + scrollX, scrollX + document.documentElement.clientWidth - b.offsetWidth - 8))}px`;
+}
+document.body.append($('fix-selection')); // positioned on the page, next to the selection
+document.addEventListener('selectionchange', () => requestAnimationFrame(placeFixButton));
+$('fix-selection').addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection
+bind($('fix-selection'), () => { const t = selectedText(); $('fix-selection').hidden = true; openTerm(t); return false; });
+
+bind($('edit-text'), () => {
+  closeNames(); closeTerm();
+  editing = { id: current.id, view };
+  render();
+  $('content').querySelector('textarea, input')?.focus();
+  return false;
+});
+bind($('cancel-text'), () => { editing = null; render(); $('edit-text').focus(); return false; });
+bind($('save-text'), async () => {
+  const id = current.id;
+  const edit = readEditor();
+  const r = await send(MSG.EDIT_SESSION, { id, edit });
+  editing = null;
+  await openSession(id);
+  const any = r.changed?.transcript || r.changed?.cleaned;
+  fb.toast(any ? 'Fixes saved' : 'Nothing changed');
+  $('edit-text').focus();
+  return any ? true : false;
+});
+bind($('fix-summarize'), () => processSession(current.id, stepsForFixes(current)));
+bind($('copy'), async () => {
+  if (view === 'chat') {
+    await navigator.clipboard.writeText((current.chat || []).map((m) => `${m.time ? `[${m.time}] ` : ''}${m.sender}: ${m.text}`).join('\n'));
+    fb.toast('Chat copied');
+    return;
+  }
+  const segments = view === 'cleaned' ? current.cleaned?.segments : current.segments;
+  const text = view === 'summary' ? current.summary : segments?.map(s => (s.speaker || 'Unknown') + ': ' + s.text).join('\n') || current.cleaned?.raw;
+  await navigator.clipboard.writeText(text);
+  fb.toast(view === 'summary' ? 'Summary copied' : 'Transcript copied');
+});
+for (const format of ['txt','vtt','srt','json','md','wav']) {
+  const label = format === 'md' ? 'summary.md' : format === 'wav' ? 'recording' : '.' + format;
+  const b = el('button', label, 'secondary small'); b.type = 'button'; b.id = 'download-' + format;
+  $('downloads').append(b);
+  bind(b, async () => {
+    const s = current;
+    let blob, filename = label;
+    if (format === 'md') blob = new Blob([s.summary], { type: 'text/markdown' });
+    else if (format === 'wav') {
+      const rec = await getRecording(s.id);
+      const { bytes, mime, ext } = recordingBytes(rec);
+      if (!bytes) throw feedbackError('Recording unavailable', ['Load the recording from disk and try again.']);
+      blob = new Blob([bytes], { type: mime }); filename = `recording.${ext}`;
+    } else {
+      const result = await send(MSG.EXPORT_SESSION, { id: s.id, format });
+      blob = new Blob([result.text], { type: result.mime }); filename = result.filename;
+    }
+    const a = el('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    fb.toast('Download started');
+  });
+}
+bind($('back'), async () => {
+  history.pushState(null, '', location.pathname + location.search);
+  await openSession(''); $('search').focus(); return false;
+});
+$('search').addEventListener('input', () => { list(); void indexNames(); });
+const navigate = () => openSession(selectedFromLocation()).catch(fb.showError);
+window.addEventListener('hashchange', navigate);
+mobile.addEventListener('change', navigate);
+let timer, pending = new Set(), all = false;
+chrome.runtime.onMessage.addListener(msg => {
+  if (msg.type !== MSG.SESSIONS_CHANGED && msg.type !== MSG.STATE_UPDATE) return;
+  // STATE_UPDATE fires on every live caption: refresh for it at most every 2 s
+  const id = msg.id || msg.state?.session?.id;
+  if (id) { pending.add(id); participantIndex.delete(id); }
+  else all = true;
+  if (!timer) timer = setTimeout(() => {
+    const changed = all ? null : pending;
+    pending = new Set(); all = false; timer = null;
+    refresh(changed).catch(fb.showError);
+  }, msg.type === MSG.STATE_UPDATE ? 2000 : 300);
+});
+$('template').addEventListener('change', (e) => { if (current) templateChoice.set(current.id, e.target.value); });
+$('summary-lang').addEventListener('change', (e) => { if (current) languageChoice.set(current.id, e.target.value); });
+$('summary-ai').addEventListener('change', (e) => { if (current) aiChoice.set(current.id, e.target.value); });
+for (const id of ['template', 'summary-lang', 'summary-ai']) $(id).addEventListener('change', (e) => fullTitle(e.target));
+async function loadSettings() {
+  try { settings = (await send(MSG.GET_STATE)).settings || null; } catch { /* old worker */ }
+  if (current) render();
+}
+// templates edited elsewhere (side panel, templates page) show up here
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.settings) loadSettings(); });
+// ---- Past sessions from the output folder (after a reinstall the browser's copy is gone) ----
+async function importFound(sessions, quiet, from = 'the folder') {
+  if (!sessions.length) {
+    if (!quiet) throw feedbackError(`No ${APP_NAME} meetings found in ${from}`, from === 'the folder' ? [`Pick the folder you chose for saving (or the ${APP_FOLDER} folder in Downloads).`] : ['Pick an “Export all” backup, or a meeting’s transcript.json.']);
+    return;
+  }
+  const { added } = await send(MSG.IMPORT_SESSIONS, { sessions });
+  if (added) { fb.toast(`Added ${added} meeting${added === 1 ? '' : 's'} from ${from}`); await refresh(); }
+  else if (!quiet) fb.toast(`Every meeting in ${from} is already here`);
+}
+bind($('import-file'), async () => { $('import-json').value = ''; $('import-json').click(); return false; });
+$('import-json').addEventListener('change', () => fb.act($('import-file'), async () => {
+  const files = $('import-json').files;
+  if (!files?.length) return false;
+  await importFound(await sessionsFromJsonFiles(files), false, files.length === 1 ? 'that file' : 'those files');
+}));
+bind($('export-all'), async () => {
+  const { sessions: list } = await send(MSG.LIST_SESSIONS);
+  if (!list.length) throw feedbackError('Nothing to export yet', ['Past sessions is empty.']);
+  const sessions = [];
+  for (const row of list) { try { sessions.push((await send(MSG.GET_SESSION, { id: row.id })).session); } catch { /* deleted meanwhile */ } }
+  const done = sessions.filter((s) => s && s.status !== 'recording'); // a meeting still recording isn't finished
+  const { filename, text } = backupFile(done);
+  const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  fb.toast(`Exported ${done.length} meeting${done.length === 1 ? '' : 's'} (audio not included)`);
+});
+bind($('import-folder'), async () => { $('import-dir').value = ''; $('import-dir').click(); return false; });
+$('import-dir').addEventListener('change', () => fb.act($('import-folder'), async () => {
+  const files = $('import-dir').files;
+  if (!files?.length) return;
+  await importFound(await sessionsFromFiles(files), false);
+}));
+// Chrome keeps the chosen output folder: when it is already allowed, read it back quietly.
+async function importSavedFolder() {
+  if (!('showDirectoryPicker' in window)) return; // Firefox saves through downloads: no folder handle
+  const dir = await savedDirectory().catch(() => null);
+  if (!dir || await dir.queryPermission({ mode: 'read' }) !== 'granted') return;
+  await importFound(await sessionsFromDirectory(dir), true);
+}
+loadSettings();
+refresh().then(importSavedFolder).catch(fb.showError);
+applyIcons();

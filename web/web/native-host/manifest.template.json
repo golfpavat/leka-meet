@@ -1,0 +1,9 @@
+{
+  "name": "com.meet_transcriber.native_host",
+  "description": "Meet Transcriber native messaging host (local CLI bridge)",
+  "path": "/ABSOLUTE/PATH/TO/native-host/Leka_Meet-native-host.sh (generated wrapper)",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://YOUR_EXTENSION_ID/"
+  ]
+}

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-app-text="Past sessions · {app}">Past sessions · Ai Leka</title>
+  <link rel="stylesheet" href="../sidepanel/sidepanel.css">
+  <link rel="stylesheet" href="history.css">
+  <script type="module" src="history.js"></script>
+</head>
+<body>
+  <header class="brand"><img class="brand-icon" src="../icons/icon-32.png" width="30" height="30" alt=""><span data-app-name>Ai Leka</span></header>
+  <div id="errors" class="errors"></div>
+  <div class="layout">
+    <aside>
+      <div class="list-heading"><h1>Past sessions</h1><span id="count"></span></div>
+      <div class="list-tools" role="group" aria-label="Import and export">
+        <button type="button" id="import-file" data-icon="upload" class="secondary small" title="Add meetings from an “Export all” backup or a meeting’s .json file">Import</button>
+        <button type="button" id="import-folder" data-icon="folder" class="secondary small" title="Read meetings saved to a folder back into this list">Load from folder</button>
+        <button type="button" id="export-all" data-icon="download" class="secondary small" title="Save every meeting here to one backup file">Export all</button>
+      </div>
+      <input hidden type="file" id="import-json" accept=".json,application/json" multiple aria-label="Choose a backup or meeting .json file">
+      <input hidden type="file" id="import-dir" webkitdirectory multiple aria-label="Choose the folder your meetings were saved to">
+      <label class="search"><span aria-hidden="true"></span><input id="search" type="search" aria-label="Search by title, meeting code or participant" placeholder="Search sessions"></label>
+      <nav aria-label="Past sessions" id="sessions"></nav>
+    </aside>
+    <main>
+      <button type="button" class="secondary small back" id="back">← Past sessions</button>
+      <p id="placeholder">Loading sessions…</p>
+      <article hidden>
+        <header class="meeting">
+          <p id="source"></p><h2 id="title" tabindex="-1"></h2>
+          <p id="date"></p>
+        </header>
+        <p role="status" id="post"></p>
+        <div class="actions" aria-label="Session actions" role="group">
+          <button type="button" id="combined" data-icon="summary">Transcribe + summarize</button>
+          <button type="button" id="load" data-icon="folder">Load recording…</button>
+          <button type="button" id="transcribe" class="secondary">Transcribe recording</button>
+          <button type="button" id="clean" data-icon="clean" class="secondary">Clean speakers</button>
+        </div>
+        <div class="summarize-bar" role="group" aria-label="Summarize">
+          <div class="pick pick-template">
+            <span class="pick-head"><label for="template">Template</label><a href="../templates/templates.html?from=history" id="edit-templates" aria-label="Edit templates">Edit</a></span>
+            <select id="template"></select>
+          </div>
+          <div class="pick pick-lang">
+            <span class="pick-head"><label for="summary-lang">Language</label></span>
+            <select id="summary-lang"></select>
+          </div>
+          <div class="pick" id="ai-pick">
+            <span class="pick-head"><label for="summary-ai">AI</label></span>
+            <select id="summary-ai"></select>
+          </div>
+          <div class="pick-go"><button type="button" id="summarize" data-icon="summary">Summarize</button></div>
+        </div>
+        <p id="fix-note" class="fix-note" hidden><span id="fix-note-text"></span> <button type="button" id="fix-summarize" data-icon="summary" class="small">Summarize with fixes</button></p>
+        <input hidden type="file" id="file" aria-label="Choose the recording (WAV, WebM or Ogg)" accept=".wav,.webm,.ogg,audio/wav,audio/webm,audio/ogg">
+        <div class="views" role="group" aria-label="Session content">
+          <button type="button" data-view="summary">Summary</button>
+          <button type="button" data-view="cleaned">Cleaned transcript</button>
+          <button type="button" data-view="transcript">Transcript</button>
+          <button type="button" data-view="chat" hidden>Chat</button>
+        </div>
+        <div class="fix-tools" role="group" aria-label="Corrections">
+          <button type="button" id="fix-names" data-icon="people" class="secondary small" aria-expanded="false" aria-controls="names-panel">Fix names</button>
+          <button type="button" id="fix-text" data-icon="clean" class="secondary small" aria-expanded="false" aria-controls="term-panel">Fix words</button>
+          <button type="button" id="edit-text" data-icon="edit" class="secondary small">Edit lines</button>
+          <button type="button" id="save-text" data-icon="check" class="small" hidden>Save fixes</button>
+          <button type="button" id="cancel-text" class="secondary small" hidden>Cancel</button>
+        </div>
+        <form id="names-panel" class="fix-panel" hidden aria-labelledby="names-heading">
+          <h3 id="names-heading">Fix names</h3>
+          <p class="hint">Type the right name next to a wrong one. It changes everywhere: transcript, cleaned transcript and summary.</p>
+          <div id="names-list" class="names-list"></div>
+          <div class="actions"><button type="submit" id="save-names" data-icon="check" class="small">Save names</button><button type="button" id="cancel-names" class="secondary small">Cancel</button></div>
+        </form>
+        <form id="term-panel" class="fix-panel" hidden aria-labelledby="term-heading">
+          <h3 id="term-heading">Fix words</h3>
+          <p class="hint">Select wrong text in the summary, transcript or chat, or type it here. It changes everywhere it appears, and the fix is highlighted.</p>
+          <div class="term-grid">
+            <label for="term-from">Wrong text</label><input id="term-from" autocomplete="off" spellcheck="false" required maxlength="300">
+            <label for="term-to">Right text</label><input id="term-to" autocomplete="off" maxlength="300" placeholder="Leave empty to keep it and only add a note">
+            <label for="term-note">Note <span class="optional">(optional)</span></label><input id="term-note" autocomplete="off" maxlength="300" placeholder="e.g. our product’s name">
+          </div>
+          <label class="term-case"><input type="checkbox" id="term-case"> Match upper and lower case</label>
+          <p id="term-count" class="hint" role="status" aria-live="polite"></p>
+          <div class="actions"><button type="submit" id="save-term" data-icon="check" class="small">Fix everywhere</button><button type="button" id="cancel-term" class="secondary small">Cancel</button></div>
+        </form>
+        <details id="fixes" class="fixes" hidden><summary id="fixes-summary">Your fixes</summary><ul id="fixes-list"></ul></details>
+        <section id="content" aria-label="Summary"></section>
+        <button type="button" id="fix-selection" class="fix-selection small" data-icon="clean" hidden>Fix this</button>
+        <button id="copy" data-icon="copy" type="button" class="secondary small">Copy summary</button>
+        <footer>
+          <div id="saved" hidden>
+            <h3>Saved files</h3>
+            <p class="saved-in">Saved in: <span id="saved-folder"></span></p>
+            <div class="actions"><button type="button" id="open-folder" data-icon="folder" class="secondary small">Open folder</button></div>
+          </div>
+          <div id="downloads-block"><h3>Downloads</h3><div class="actions" id="downloads"></div></div>
+          <button type="button" id="delete" data-icon="trash" class="danger small">Delete session</button>
+        </footer>
+      </article>
+    </main>
+  </div>
+  <div id="announce" class="visually-hidden" role="status"></div>
+</body>
+</html>

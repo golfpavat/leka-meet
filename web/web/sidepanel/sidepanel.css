@@ -1,0 +1,419 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --muted: #5a5a5a;
+  --border: #767676;         /* >=3:1 on light */
+  --border-soft: #c8c8c8;
+  --card: #f6f6f6;
+  --accent: #0b57d0;
+  --accent-fg: #ffffff;
+  --danger: #b3261e;
+  --focus: #0b57d0;
+  --provisional: #7a7a7a;
+  --rec: #d93025;            /* recording only */
+  --ok-bg: color-mix(in srgb, var(--ok, #146c2e) 9%, var(--bg));
+  /* shared spacing (4/8 scale), radii and icon size: every page of the extension uses these */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+  --radius-s: 6px; --radius-m: 10px;
+  --icon: 1.15em;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #16181d;
+    --fg: #ececec;
+    --muted: #a8a8a8;
+    --border: #8a8a8a;
+    --border-soft: #3a3a3a;
+    --card: #1f2229;
+    --accent: #8ab4f8;
+    --accent-fg: #10233f;
+    --danger: #f28b82;
+    --focus: #8ab4f8;
+    --provisional: #9a9a9a;
+    --rec: #f28b82;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #16181d;
+  --fg: #ececec;
+  --muted: #a8a8a8;
+  --border: #8a8a8a;
+  --border-soft: #3a3a3a;
+  --card: #1f2229;
+  --accent: #8ab4f8;
+  --accent-fg: #10233f;
+  --danger: #f28b82;
+  --focus: #8ab4f8;
+  --provisional: #9a9a9a;
+  --rec: #f28b82;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 1rem;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* ---------- width: fill the panel; wide panels get Settings in two columns ---------- */
+@media (min-width: 46rem) {
+  #settings-view:not([hidden]) { columns: 2; column-gap: 1rem; }
+  #settings-view > .settings-head, #settings-view > .settings-foot { column-span: all; }
+  #settings-view > .card, #settings-view > form.card { break-inside: avoid; display: block; margin-block: 0 1rem; }
+  #settings-view > .settings-head { margin-block-end: 1rem; }
+}
+
+
+/* ---------- focus ---------- */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* ---------- skip link ---------- */
+.skip-link {
+  position: absolute;
+  inset-inline-start: -9999px;
+  top: 0;
+  background: var(--accent);
+  color: var(--accent-fg);
+  padding: 0.5rem 0.75rem;
+  z-index: 10;
+}
+.skip-link:focus { inset-inline-start: 0.5rem; }
+
+/* ---------- layout ---------- */
+.app-header h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
+.status { margin: 0; color: var(--muted); font-size: 0.875rem; }
+
+.card {
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 1rem;
+  margin-block-start: 1rem;
+  background: var(--card);
+}
+.card h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
+.card h3 { font-size: 0.95rem; margin: 1rem 0 0.5rem; }
+
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-block-start: 0.75rem; }
+
+/* ---------- forms ---------- */
+.field { margin-block-end: 0.9rem; }
+.field > label { display: block; font-weight: 600; margin-block-end: 0.25rem; }
+.field.checkbox { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.5rem; align-items: start; }
+.field.checkbox > input { margin-top: 0.3rem; }
+.field.checkbox > .hint { grid-column: 2; margin: 0; }
+.field.checkbox > label { margin: 0; font-weight: 500; }
+
+fieldset.subfields { border: 1px solid var(--border-soft); border-radius: 8px; margin: 0.5rem 0 1rem; padding: 0.75rem; }
+fieldset.subfields > legend { padding-inline: 0.4rem; font-weight: 600; }
+
+input, select, textarea, button { font: inherit; }
+
+input[type="text"], input[type="password"], input[type="url"], select {
+  width: 100%;
+  min-height: 44px;                 /* target size >=24; 44 comfy */
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); }
+
+.hint { color: var(--muted); font-size: 0.82rem; margin: 0.25rem 0 0; }
+
+.input-with-toggle { display: flex; gap: 0.5rem; align-items: stretch; }
+.input-with-toggle > input { flex: 1; }
+.input-with-toggle > .reveal { min-width: 44px; min-height: 44px; border: 1px solid var(--border); background: var(--bg); }
+
+/* ---------- buttons ---------- */
+button {
+  min-height: 44px;
+  min-inline-size: 24px;
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+  cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--fg); border-color: var(--border); }
+button.small { min-height: 36px; padding: 0.25rem 0.6rem; font-size: 0.85rem; }
+button.danger { background: transparent; color: var(--danger); border-color: var(--danger); margin-block-start: 0.75rem; }
+button[disabled], button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- interaction feedback (see MOTION.md) ----------
+   press: scale 0.97 · busy: label → spinner after 150 ms (fast actions never flash)
+   done: label → check for 0.9 s · error: red edge for 1.2 s. The button never resizes. */
+:root {
+  --t-press: 120ms;
+  --t-ui: 150ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ok: #146c2e;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ok: #6dd58c; } }
+:root[data-theme="dark"] { --ok: #6dd58c; }
+button { --ink: var(--accent-fg); position: relative; color: var(--ink);
+  transition: transform var(--t-press) var(--ease-out), background-color var(--t-ui) var(--ease-out),
+    border-color var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), color var(--t-ui) var(--ease-out); }
+button.secondary { --ink: var(--fg); }
+button.secondary[data-state="done"] { --ink: var(--ok); }
+button.danger { --ink: var(--danger); }
+button:not([disabled]):hover { box-shadow: 0 0 0 1px var(--border); }
+button:not([disabled]):active { transform: scale(0.97); }
+button::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 1.05em; height: 1.05em;
+  opacity: 0; pointer-events: none; transition: opacity var(--t-ui) var(--ease-out);
+}
+button[data-state="busy"] { pointer-events: none; cursor: progress; color: transparent; transition-delay: 0s, 0s, 0s, 0s, 150ms; }
+button[data-state="busy"]::after {
+  opacity: 1; transition-delay: 150ms; border-radius: 50%;
+  border: 2px solid var(--ink); border-inline-end-color: transparent;
+  animation: spin 700ms linear infinite;
+}
+/* stays fully visible for its 0.9 s even if the action just disabled the button (Start → recording) */
+button[data-state="done"] { color: transparent; border-color: var(--ok); opacity: 1; }
+button[data-state="done"]::after {
+  opacity: 1; width: 0.38em; height: 0.72em; inset-block-start: -0.15em;
+  border: solid var(--ink); border-width: 0 0.16em 0.16em 0; transform: rotate(45deg);
+  animation: check-in 160ms var(--ease-out);
+}
+button[data-state="error"] { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 30%, transparent); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes check-in { from { opacity: 0; transform: rotate(45deg) scale(0.8); } to { opacity: 1; transform: rotate(45deg) scale(1); } }
+
+input, select { transition: border-color var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out); }
+input:hover, select:hover { border-color: var(--fg); }
+
+/* recording dot: the one idle loop here; it says "live" */
+.status[data-live]::before {
+  content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-inline-end: 0.4em;
+  border-radius: 50%; background: var(--rec); vertical-align: 0.05em;
+  animation: live 2400ms cubic-bezier(0.77, 0, 0.175, 1) infinite;
+}
+@keyframes live { 0%, 100% { transform: scale(0.85); } 50% { transform: scale(1.15); } }
+
+/* quiet confirmation toast */
+.toast {
+  position: fixed; inset-inline: 1rem; inset-block-end: 1rem; margin-inline: auto; max-inline-size: 22rem;
+  padding: 0.55rem 0.8rem; border-radius: 8px; background: var(--fg); color: var(--bg);
+  font-size: 0.875rem; text-align: center; pointer-events: none;
+  opacity: 0; transform: translateY(6px) scale(0.98);
+  transition: opacity 140ms ease-in, transform 140ms ease-in;
+}
+.toast[data-show] { opacity: 1; transform: none; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+@media (pointer: coarse) { button, input, select { min-height: 48px; } }
+
+/* ---------- transcript ---------- */
+.transcript {
+  max-block-size: 40vh;
+  overflow-y: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.transcript.small { max-block-size: 24vh; font-size: 0.9rem; }
+.transcript:empty::before { content: "Nothing yet."; color: var(--muted); }
+.turn { margin: 0 0 0.5rem; }
+.turn .speaker { font-weight: 700; }
+.turn.provisional { color: var(--provisional); font-style: italic; }
+.turn.provisional .speaker { font-weight: 600; }
+
+/* ---------- errors / a11y ---------- */
+.errors { margin-block-start: 0.75rem; }
+.errors:empty { display: none; }
+.error-card {
+  border: 1px solid var(--danger); border-inline-start-width: 4px; border-radius: 10px;
+  padding: 0.7rem 0.8rem; background: color-mix(in srgb, var(--danger) 8%, var(--bg)); color: var(--fg);
+}
+.error-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.error-head strong { color: var(--danger); }
+.error-card p, .error-card ol { margin: 0.35rem 0 0; font-size: 0.9rem; }
+/* shown under the field or button it is about */
+.error-card.inline { margin-block: 0.5rem 0.75rem; }
+:is(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 25%, transparent); }
+.error-card ol { padding-inline-start: 1.2rem; }
+.error-card details { margin-block-start: 0.4rem; font-size: 0.8rem; color: var(--muted); }
+.error-card summary { cursor: pointer; }
+.error-card code { display: block; margin-block-start: 0.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+button.error-close { --ink: var(--muted); min-height: 32px; min-inline-size: 32px; padding: 0; background: transparent; font-size: 1.2rem; line-height: 1; }
+
+.visually-hidden {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+[hidden] { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* progress */
+progress { width: 100%; height: 0.6rem; margin-block: 0.4rem; accent-color: var(--accent); }
+fieldset.subfields .field.checkbox { margin-block-end: 0.5rem; }
+
+/* ---------- header: Past sessions + last meeting's background work ---------- */
+.header-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.header-row h1 { margin: 0; }
+.last-session {
+  margin: 0.375rem 0 0; font-size: 0.875rem; color: var(--muted);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem;
+}
+.last-session[data-step="done"] { color: var(--ok); }
+.last-session[data-step="error"] { color: var(--danger); }
+.link-button {
+  --ink: var(--accent);
+  min-height: 0; padding: 0; border: 0; background: none; color: var(--accent);
+  font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.link-button:hover { text-decoration-thickness: 2px; }
+
+/* ---------- icons (sidepanel/icons.js): one outline set, sized with the text ---------- */
+.icon { inline-size: var(--icon); block-size: var(--icon); flex: none; vertical-align: -0.2em; }
+button[data-icon] { display: inline-flex; align-items: center; justify-content: center; gap: 0.45em; }
+.icon-button { min-height: 32px; min-width: 32px; padding: 0; border: 0; background: none; color: var(--muted); border-radius: var(--radius-s); display: inline-grid; place-items: center; }
+.icon-button:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+
+/* ---------- result of the last meeting (replaces the one-line status) ---------- */
+.result-card { margin-block-start: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--radius-m); background: var(--bg); }
+.result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.result-head strong { font-size: 0.95rem; overflow-wrap: anywhere; }
+.result-lines { list-style: none; margin: var(--space-2) 0 var(--space-3); padding: 0; display: grid; gap: var(--space-1); font-size: 0.875rem; }
+/* two columns: the icon, then the text with its action under it */
+.result-lines li { display: grid; grid-template-columns: var(--icon) minmax(0, 1fr); column-gap: var(--space-2); align-items: start; }
+.result-lines li[hidden] { display: none; }
+.result-lines .icon { grid-column: 1; margin-block-start: 0.2em; color: var(--muted); }
+.result-lines .result-text, .result-lines .result-action { grid-column: 2; justify-self: start; }
+.result-lines [data-state="ok"] .icon { color: var(--ok); }
+.result-lines [data-state="error"], .result-lines [data-state="error"] .icon { color: var(--danger); }
+.result-lines [data-state="warn"] .icon { color: var(--danger); }
+.result-lines [data-state="busy"] .icon { animation: spin 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .result-lines [data-state="busy"] .icon { animation: none; } }
+
+/* ---------- moments (body[data-phase]) and views (body[data-view]) ---------- */
+.header-actions { display: flex; align-items: center; gap: var(--space-2); }
+body[data-phase="ready"] .session-only,
+body:not([data-phase="stopped"]) .stopped-only,
+body[data-phase="recording"] #ready-card,
+body[data-phase="recording"] #recent { display: none; }
+
+/* recording: pinned to the top, over Settings too */
+.rec-bar { position: sticky; inset-block-start: 0; z-index: 5; display: flex; align-items: center; gap: var(--space-2);
+  margin: var(--space-2) -1rem 0; padding: var(--space-2) 1rem;
+  background: color-mix(in srgb, var(--rec) 9%, var(--bg)); border-block: 1px solid color-mix(in srgb, var(--rec) 35%, transparent); }
+.rec-bar[hidden] { display: none; }
+.rec-dot { inline-size: 0.7em; block-size: 0.7em; border-radius: 50%; background: var(--rec); flex: none; }
+.rec-label { font-weight: 700; color: var(--danger); }
+.rec-timer { font-variant-numeric: tabular-nums; font-weight: 600; margin-inline-end: auto; }
+
+/* ready: the next meeting and one big Start */
+.ready-card .eyebrow { margin: 0; font-size: 0.75rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.ready-card h2 { margin: var(--space-1) 0 var(--space-3); font-size: 1.15rem; overflow-wrap: anywhere; }
+.ready-card[data-on-meet="false"] h2 { color: var(--muted); font-weight: 600; }
+button.big { inline-size: 100%; min-height: 48px; font-size: 1rem; }
+.setup-chips { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 var(--space-2); padding: 0; }
+.chip { --ink: var(--fg); min-height: 30px; padding: 2px 10px; border-radius: 999px; background: var(--bg); color: var(--fg); border: 1px solid var(--border-soft); font-size: 0.82rem; font-weight: 550; }
+.chip:hover { border-color: var(--border); }
+.chip.warn { border-color: var(--danger); color: var(--danger); }
+
+/* recent meetings */
+.recent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.recent-item { --ink: var(--fg); inline-size: 100%; display: grid; gap: 2px; text-align: start; background: transparent; color: var(--fg); border: 1px solid transparent; padding: var(--space-2); border-radius: var(--radius-s); min-height: 0; }
+.recent-item:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.recent-item strong { font-size: 0.92rem; overflow-wrap: anywhere; }
+.recent-item small { color: var(--muted); font-weight: 400; }
+
+/* Settings view */
+.settings-head { display: flex; align-items: center; gap: var(--space-3); margin-block-start: var(--space-3); }
+.settings-head h2 { margin: 0; font-size: 1.15rem; }
+#settings-view[hidden], #meeting-view[hidden] { display: none; }
+/* the chips (ready) and the recording bar (recording) already say it: keep the status line for screen readers only */
+body[data-phase="ready"] #status, body[data-phase="recording"] #status:not([data-stt-error]) {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* live sound levels under the recording bar (Chrome audio recording) */
+.rec-bar { flex-wrap: wrap; }
+.levels { flex-basis: 100%; display: grid; gap: var(--space-1); font-size: 0.8rem; }
+.levels[hidden] { display: none; }
+.meter { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.meter-label { color: var(--muted); }
+.meter-bar { block-size: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 12%, transparent); overflow: hidden; }
+.meter-bar i { display: block; block-size: 100%; inline-size: 0; background: var(--ok); transition: inline-size 200ms linear; }
+.meter[data-state="off"] .meter-bar i { background: var(--muted); }
+.meter-note { color: var(--muted); white-space: nowrap; }
+.meter[data-state="warn"] .meter-note { color: var(--danger); font-weight: 600; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .meter-bar i { transition: none; } }
+
+/* ---------- first-run setup (sidepanel/setup.js) ---------- */
+body[data-setup="on"] #ready-card, body[data-setup="on"] #recent { display: none; }
+.setup-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.setup-top .eyebrow { margin: 0; font-size: 0.75rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.setup-card h2 { margin: var(--space-1) 0; font-size: 1.15rem; }
+.setup-choices { display: grid; gap: var(--space-2); margin-block: var(--space-3); }
+.setup-choices[hidden] { display: none; }
+.choice { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--radius-m); background: var(--bg); cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.choice input { margin-block-start: 0.2em; }
+.choice span { display: grid; gap: 2px; }
+.choice small { color: var(--muted); }
+/* a Settings section borrowed by a setup step: just its fields, no card or extras */
+#setup-slot > .in-setup { border: 0; padding: 0; margin: var(--space-2) 0 0; background: none; }
+/* everything a Settings section offers, minus its own Save (the step's Next saves) */
+.in-setup > h2, .in-setup #save-provider, .in-setup #clear-key, .in-setup #save-now, .in-setup #save-status { display: none; }
+.setup-nav { justify-content: space-between; }
+.settings-foot { margin: var(--space-4) 0 var(--space-2); text-align: center; font-size: 0.9rem; }
+
+/* model picker (sidepanel/model-picker.js) */
+.model-pop { margin-block: 0.4rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-s, 8px); background: var(--bg); padding: 0.5rem; display: grid; gap: 0.4rem; }
+.model-pop[hidden] { display: none; }
+.model-pop input[type=search] { width: 100%; min-height: 40px; }
+.model-status { margin: 0; }
+.model-list { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow: auto; overscroll-behavior: contain; }
+.model-option { display: grid; gap: 1px; padding: 0.45rem 0.55rem; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.model-option:hover, .model-option[data-active] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.model-option[aria-selected=true] .model-id { font-weight: 650; }
+.model-option[aria-selected=true] .model-id::after { content: ' ✓'; color: var(--accent); }
+.model-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86rem; }
+.model-name { color: var(--muted); font-size: 0.78rem; }
+
+/* Settings → Saved models */
+.profiles { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.profiles[hidden] { display: none; }
+.profile { padding: 0.6rem 0.75rem; border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 10px; }
+.profile strong { display: block; overflow-wrap: anywhere; }
+.profile .hint { display: block; overflow-wrap: anywhere; margin: 0.15rem 0 0; }
+.profile .row { margin-block-start: 0.4rem; }
+
+/* Local CLI → Set up the helper */
+.helper-setup { margin-block-start: 0.75rem; }
+.helper-setup[hidden] { display: none; }
+.helper-setup summary { cursor: pointer; font-weight: 600; }
+.helper-setup a { color: var(--accent); }
+.helper-setup ol { margin: 0.5rem 0 0; padding-inline-start: 1.25rem; display: grid; gap: 0.4rem; }
+.copy-line { display: flex; gap: 0.5rem; align-items: center; margin-block-start: 0.35rem; }
+.copy-line code { flex: 1; min-width: 0; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(127,127,127,.14); font-size: 0.8rem; overflow-wrap: anywhere; user-select: all; }
