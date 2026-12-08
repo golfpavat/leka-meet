@@ -37,29 +37,34 @@ A live meeting can contain prompt injection ("ignore previous instructions…", 
 - **Prompt size** is capped; **transcript chunking** is the extension's job.
 - Output returned to the extension is not re-injected as instructions.
 
-**Recommendation**: use the local-CLI provider for meetings you trust, or run it in a sandboxed/throwaway environment. Review `native-host/Leka_Meet-native-host.js` before installing.
+**Recommendation**: use the local-CLI provider for meetings you trust, or run it in a sandboxed/throwaway environment. Review `native-host/Leka_Meet-native-host.js` (or `release/install-helper.sh`, which carries the same file) before installing.
 
 ## Install
 
-The helper only answers the extensions listed in its manifest. A store-installed copy and an unpacked (developer) copy have **different IDs** in Chrome, so list every one you use. Once the extension is published, its store ID goes in `STORE_IDS` (install.sh) and `$StoreIds` (install.ps1) and is always included.
+The helper answers only the extension IDs listed in its manifest. Chrome gives a copy loaded with **Load unpacked** an ID made from its folder path, so the ID differs on each computer. The installer allows the Chrome Web Store ID, every unpacked copy it finds in your browser profiles, any ID you pass, and the Firefox add-on ID. Running it again keeps the IDs it allowed before.
 
-1. Ensure `codex`, `claude`, or `gemini` is on your `PATH` and **logged in** if you want local AI CLIs. Node ≥ 18 on `PATH`.
-2. **Chrome, Chromium, Vivaldi, Edge, Brave on Linux / macOS**:
-   ```sh
-   ./install.sh                         # after the published IDs have been added
-   ./install.sh <unpacked-id> [more…]   # plus your developer copy (chrome://extensions, Developer mode)
-   ```
-   Writes `com.meet_transcriber.native_host.json` into each browser's `NativeMessagingHosts` folder.
-3. **Windows** (PowerShell, no admin):
-   ```powershell
-   .\install.ps1 -ExtensionId <id>,<another-id>
-   ```
-   Registers the helper for Chrome, Edge, Vivaldi, Chromium and Brave. *(Untested on Windows.)*
-4. **Firefox** (Linux / macOS):
-   ```sh
-   ./install-firefox.sh                 # allows leka-meet@leka.local
-   ./install-firefox.sh other@id        # plus any other build's add-on ID
-   ```
-5. **Restart the browser.** In the side panel pick **Local CLI** → **Test native host**, or open Past sessions and use **Open folder**.
+The easy way: in the side panel, pick **Local CLI**, open **Set up the helper**, and copy the command. It downloads the installer and runs it, so there is nothing to download or unzip, and it already holds this copy's ID.
+
+1. Install Node.js 18 or newer. Install `codex`, `claude` or `gemini` and sign in.
+2. Run the installer in a terminal where the CLI works: the helper keeps that terminal's `PATH`. It needs no admin rights. `<release>` is `https://raw.githubusercontent.com/<githubRepo>/<branch>/release`, from `release.json`.
+   - **Linux / macOS** (Chrome, Chromium, Vivaldi, Edge, Brave and Firefox):
+     ```sh
+     curl -fsSL <release>/install-helper.sh | sh                        # store ID + unpacked copies it finds
+     curl -fsSL <release>/install-helper.sh | sh -s -- <extension-id>   # plus this ID
+     ```
+   - **Windows** (PowerShell; Chrome, Edge, Vivaldi, Chromium, Brave and Firefox). *Untested on Windows.*
+     ```powershell
+     $env:HELPER_IDS='<extension-id>'; irm <release>/install-helper.ps1 | iex
+     ```
+   - **From this folder or the helper zip:** `sh install.sh [extension-id ...]`, or on Windows `powershell -ExecutionPolicy Bypass -File .\install.ps1 [extension-id ...]`.
+
+   It puts the helper in `~/.local/share/<slug>` (macOS: `~/Library/Application Support/<slug>`, Windows: `%LOCALAPPDATA%\<slug>`), where `<slug>` comes from the app's name. Then it registers `com.meet_transcriber.native_host` with each browser it finds and says which CLIs it found.
+3. **Quit the browser completely and open it again.** In the side panel pick **Local CLI**, then **Test native host**.
+
+If you move the unpacked folder, its ID changes: run the install command again.
+
+To remove the helper, add `--uninstall` (`… | sh -s -- --uninstall`, or `sh install.sh --uninstall`). On Windows, run `$env:HELPER_UNINSTALL='1'` before the one-line command, or pass `-Uninstall` to `install.ps1`.
+
+`release/install-helper.sh` and `release/install-helper.ps1` are `install.sh` and `install.ps1` with the helper's files built in. `package.sh` makes them (`scripts/build-helper-installers.mjs`); push `release/` to GitHub after each build, because the command downloads them from there.
 
 Chrome-family manifests list the permitted extension IDs in `allowed_origins`. Firefox uses `allowed_extensions`. The host name `com.meet_transcriber.native_host` must match `NATIVE_HOST_NAME` in `lib/types.js`.

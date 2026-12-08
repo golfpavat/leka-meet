@@ -26,7 +26,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const NATIVE_HOST_VERSION = '0.2.0'; // 0.2: reveal-folder, trash-folder
+const NATIVE_HOST_VERSION = '0.2.1'; // 0.2: reveal-folder, trash-folder; 0.2.1: folder names in any language
 const ALLOWED_CLI = new Set(['codex', 'claude', 'gemini']);
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 180000;
@@ -286,11 +286,11 @@ async function completeGemini({ model, system, prompt, timeoutMs }) {
 // files Leka_Meet writes, and whose marker (if any) names this session.
 
 const SESSION_FILES = new Set([
-  '.leka-meet.json', 'leka-meet.json', 'cleaned.txt', 'summary.md',
+  '.leka-meet.json', 'leka-meet.json', 'cleaned.txt', 'summary.md', 'chat.txt',
   'transcript.txt', 'transcript.vtt', 'transcript.srt', 'transcript.json',
   'recording.wav', 'recording.webm', 'recording.ogg',
 ]);
-const FOLDER_RE = /^[\w.\- ]{1,120}$/;
+const FOLDER_RE = /^[\p{L}\p{M}\p{N}_.\- ]{1,120}$/u; // letters of any language: Thai titles stay readable
 
 function validFolderName(name) {
   return typeof name === 'string' && FOLDER_RE.test(name) && name !== '.' && name !== '..' && !name.startsWith('.');
@@ -346,6 +346,9 @@ function locateSessionFolder(msg) {
   const home = os.homedir();
   const base = typeof msg.base === 'string' && path.isAbsolute(msg.base) ? path.resolve(msg.base) : null;
   let dir = base && isDir(path.join(base, folder)) ? path.join(base, folder) : null;
+  if (dir && msg.type === 'rename-folder' && fs.lstatSync(dir).isSymbolicLink()) {
+    return { error: 'The saved folder is a symbolic link.' };
+  }
   // the cached shortcut only counts when its marker names this session
   if (dir && markerId(dir) !== msg.sessionId) dir = null;
   if (!dir) {
@@ -393,6 +396,32 @@ async function trashPath(p) {
   return 'unsupported platform';
 }
 
+function renameSessionFolder(loc, name) {
+  if (!validFolderName(name) || name.length > 120 || name !== name.trim() || name.includes('..') || name.endsWith('.') ||
+      Buffer.byteLength(name) > 255 || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) {
+    return { ok: false, reason: 'invalid-name', error: 'Use 1–120 letters, numbers, spaces, hyphens, underscores or dots. Avoid leading or trailing dots, double dots and reserved device names.' };
+  }
+  const dest = path.join(loc.base, name);
+  if (dest === loc.dir) return { ok: true, path: dest, base: loc.base };
+  try {
+    // On POSIX rename() can replace an empty directory. Reserve the new name
+    // exclusively first. Windows already refuses an existing directory.
+    if (process.platform !== 'win32') fs.mkdirSync(dest, { mode: 0o700 });
+    try {
+      fs.renameSync(loc.dir, dest);
+    } catch (err) {
+      if (process.platform !== 'win32') {
+        try { fs.rmdirSync(dest); } catch { /* never remove a nonempty directory */ }
+      }
+      throw err;
+    }
+  } catch (err) {
+    if (fs.lstatSync(dest, { throwIfNoEntry: false })) return { ok: false, reason: 'exists' };
+    throw err;
+  }
+  return { ok: true, path: dest, base: loc.base };
+}
+
 async function handleFolderMessage(msg) {
   const loc = locateSessionFolder(msg);
   if (loc.error) return { ok: false, reason: loc.ambiguous ? 'ambiguous' : 'refused', error: loc.error };
@@ -401,9 +430,9 @@ async function handleFolderMessage(msg) {
     const err = await openPath(loc.dir);
     return err ? { ok: false, reason: 'failed', error: err } : { ok: true, path: loc.dir, base: loc.base };
   }
-  // trash-folder
-  // Trash only a folder that proves it is this session's: a readable marker naming it
+  // A readable marker must prove ownership before moving or renaming the folder.
   if (!msg.sessionId || markerId(loc.dir) !== msg.sessionId) return { ok: false, reason: 'refused', error: 'the folder is not marked as this meeting\'s folder', path: loc.dir };
+  if (msg.type === 'rename-folder') return renameSessionFolder(loc, msg.newFolder);
   let entries;
   try { entries = fs.readdirSync(loc.dir, { withFileTypes: true }); } catch (err) { return { ok: false, reason: 'failed', error: String(err.message || err) }; }
   const foreign = entries.filter((e) => !e.isFile() || !SESSION_FILES.has(e.name)).map((e) => e.name);
@@ -457,7 +486,7 @@ async function handleMessage(msg) {
     return;
   }
 
-  if (msg.type === 'reveal-folder' || msg.type === 'trash-folder') {
+  if (msg.type === 'reveal-folder' || msg.type === 'trash-folder' || msg.type === 'rename-folder') {
     try { send(await handleFolderMessage(msg)); }
     catch (err) { send({ ok: false, reason: 'failed', error: String(err && err.message || err).slice(0, 500) }); }
     return;

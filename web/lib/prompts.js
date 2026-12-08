@@ -2,7 +2,8 @@
 
 import { resolveTemplate, templateInstructions } from './templates.js';
 
-export function cleanSpeakerPrompt(rawTranscript, participants, title) {
+// corrections: the user's word fixes (lib/corrections.js correctionsForPrompt), told before the transcript.
+export function cleanSpeakerPrompt(rawTranscript, participants, title, corrections = '') {
   const system =
     'You are a meticulous transcript editor. You receive a raw, auto-generated meeting transcript ' +
     'with speaker labels that may be wrong, missing, or inconsistent, and possible caption errors. ' +
@@ -15,17 +16,21 @@ export function cleanSpeakerPrompt(rawTranscript, participants, title) {
   const known = participants.length ? `Known participants: ${participants.join(', ')}.\n` : '';
   const t = title ? `Meeting title: ${title}.\n` : '';
   const prompt =
-    `${t}${known}Raw transcript (one line per segment, "speaker: text"):\n\n${rawTranscript}\n\n` +
+    `${t}${known}${corrections ? `${corrections.trim()}\n\n` : ''}Raw transcript (one line per segment, "speaker: text"):\n\n${rawTranscript}\n\n` +
     'Return JSON: {"segments":[{"speaker":"...","text":"..."}], ...} with exactly one object per input segment, in order.';
   return { system, prompt };
 }
 
 // template: one of lib/templates.js (built-in or the user's own); defaults to the standard one.
-export function summaryPrompt(transcript, title, participants, template = resolveTemplate()) {
+// language: the language to write in, by name (lib/languages.js languageName); '' = the meeting's own.
+export function summaryPrompt(transcript, title, participants, template = resolveTemplate(), language = '') {
   const system =
     'You are a precise meeting-notes assistant. Summarize faithfully, using only what was said in ' +
     'the transcript. Do not invent names, numbers, dates or decisions. Keep speaker attribution when ' +
-    'it matters. Write in the language the meeting was held in.\n\n' + templateInstructions(template);
+    'it matters. ' + (language
+      ? `Write the whole summary in ${language}, even when the meeting was held in another language: translate the section ` +
+        `headings and "None mentioned." too. Keep people's names, product names and other proper nouns as they were said.`
+      : 'Write in the language the meeting was held in.') + '\n\n' + templateInstructions(template);
   const known = participants.length ? `Participants: ${participants.join(', ')}.\n` : '';
   const t = title ? `Meeting title: ${title}.\n` : '';
   const prompt = `${t}${known}Transcript (speaker-labeled):\n\n${transcript}`;

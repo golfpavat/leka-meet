@@ -5,6 +5,7 @@
 // plus a Settings view (⚙) that replaces the meeting view until you go back.
 import { PROVIDER_DEFAULTS, SOURCE } from '../lib/types.js';
 import { resolveTemplate } from '../lib/templates.js';
+import { meetingTitleText } from '../lib/naming.js';
 import { applyIcons } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -99,7 +100,7 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
     }
     if (!tab) return null;
     const meetingCode = tab.url.match(MEET_CALL)?.[1] || null;
-    const title = (tab.title || '').replace(/\s*[-|]\s*Google Meet\s*$/i, '').replace(/^Meet\s*[-–]\s*/i, '').trim();
+    const title = meetingTitleText(tab.title);
     return { tabId: tab.id, meetingCode, title: title || null };
   }
   let targetRequest = 0;

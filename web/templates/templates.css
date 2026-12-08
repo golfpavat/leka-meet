@@ -34,3 +34,13 @@
   .row-fields { grid-template-columns: 1fr; }
   #editor { padding-bottom: 32px; }
 }
+
+/* Back to Past sessions sits above the template; the narrow list view keeps it in the header */
+.brand .leave { margin-inline-start: auto; min-height: 36px; font-weight: 600; }
+.brand .leave-list { display: none; }
+.leave-detail { margin-bottom: 18px; }
+@media (max-width: 720px) {
+  body:not(.detail) .brand .leave-list { display: inline-flex; }
+}
+.backup { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 6px; }
+.backup-hint { color: var(--muted); font-size: .82rem; margin: 8px 0 0; }

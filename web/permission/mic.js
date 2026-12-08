@@ -2,6 +2,8 @@
 // browsers, e.g. Vivaldi, don't prompt inside extension side panels).
 // Granting here grants it for the whole extension origin, including the
 // offscreen recorder.
+import { APP_NAME } from '../lib/brand.js';
+
 const btn = document.getElementById('allow');
 const result = document.getElementById('result');
 
@@ -15,7 +17,7 @@ async function ask() {
     const s = await navigator.mediaDevices.getUserMedia({ audio: true });
     s.getTracks().forEach((t) => t.stop());
     btn.dataset.state = 'done';
-    result.textContent = 'Microphone allowed. Go back to Leka_Meet and press Start.';
+    result.textContent = `Microphone allowed. Go back to ${APP_NAME} and press Start.`;
     closeSoon();
   } catch (err) {
     btn.dataset.state = 'error';

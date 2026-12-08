@@ -511,7 +511,7 @@
       // the page hook must have loaded with the page (document_start); old tabs need a reload
       if (msg.on && document.documentElement.dataset.lekaHook !== '1') { sendResponse({ ok: false, error: 'page audio hook missing: reload the Meet tab' }); return true; }
       pageCaptureSession = msg.on ? msg.sessionId : null;
-      window.postMessage({ __lekaMeet: 'cmd', cmd: msg.on ? 'capture-start' : 'capture-stop' }, '*');
+      window.postMessage({ __lekaMeet: 'cmd', cmd: msg.on ? 'capture-start' : 'capture-stop', workletUrl: chrome.runtime.getURL('content/page-pcm-worklet.js') }, '*');
       sendResponse({ ok: true }); return true;
     }
     if (msg?.type === 'mt:get-mic-state') { reportMicState(true); sendResponse({ label: meetMic.uiLabel || meetMic.hookLabel || null, muted: meetMic.muted }); return true; }

@@ -1,6 +1,7 @@
 // Summary templates: what the summary of a meeting should contain, section by section.
 // A template is a set of named sections, each with an instruction and a format.
 // Pure data + helpers; shared by the extension pages and the background, both builds.
+import { DATA_APP_ID, APP_FILE } from './brand.js';
 
 export const SECTION_FORMATS = Object.freeze({
   paragraph: 'a short paragraph',
@@ -170,4 +171,48 @@ export function templateInstructions(template) {
     `${i + 1}. "## ${x.title}" as ${SECTION_FORMATS[x.format] || SECTION_FORMATS.list}${x.instruction ? `: ${x.instruction}` : '.'}`);
   return `Write the notes in markdown with exactly these sections, in this order, each starting with its "## " heading:\n${lines.join('\n')}\n` +
     'If the meeting gave nothing for a section, write "None mentioned." under it. Do not add other sections.';
+}
+
+// ---- backup: export the user's own templates, import them after a reinstall ----
+const sameContent = (a, b) => JSON.stringify([a.name, a.description, a.sections]) === JSON.stringify([b.name, b.description, b.sections]);
+
+// The "Export" file: { app, kind, exportedAt, default, templates }.
+export function templatesBackup(settings, now = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  const day = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}`;
+  const templates = (settings?.customTemplates || []).map(sanitizeTemplate).filter((t) => t.sections.length);
+  return {
+    filename: `${APP_FILE}_templates_${day}.json`,
+    count: templates.length,
+    text: JSON.stringify({ app: DATA_APP_ID, kind: 'summary-templates', exportedAt: now.toISOString(), default: settings?.summaryTemplate || DEFAULT_TEMPLATE_ID, templates }, null, 2),
+  };
+}
+
+// Adds the templates from a backup (or a single template / a list of them) to the user's own.
+// Exact copies are skipped; a different template with a taken id or name gets a new id / "(imported)".
+// The backup's default is used only when the user still has the built-in default.
+// -> { customTemplates, summaryTemplate, added, same, full, found }
+export function importTemplates(settings, data) {
+  const incoming = Array.isArray(data) ? data : Array.isArray(data?.templates) ? data.templates : (data && typeof data === 'object' && data.sections) ? [data] : [];
+  const list = (settings?.customTemplates || []).map(sanitizeTemplate);
+  const ids = new Map(); // backup id -> id here
+  let added = 0; let same = 0; let full = 0; let found = 0;
+  for (const raw of incoming) {
+    const t = sanitizeTemplate(raw);
+    if (!t.sections.length) continue;
+    found++;
+    const twin = list.find((x) => sameContent(x, t));
+    if (twin) { same++; ids.set(raw?.id, twin.id); continue; }
+    if (list.length >= LIMITS.custom) { full++; continue; }
+    if (list.some((x) => x.id === t.id)) t.id = `custom-${crypto.randomUUID()}`;
+    if (list.some((x) => x.name === t.name)) t.name = clip(`${t.name} (imported)`, LIMITS.name);
+    list.push(t); ids.set(raw?.id, t.id); added++;
+  }
+  let summaryTemplate = settings?.summaryTemplate || DEFAULT_TEMPLATE_ID;
+  const wanted = typeof data?.default === 'string' ? data.default : null;
+  if (wanted && summaryTemplate === DEFAULT_TEMPLATE_ID) {
+    const mapped = ids.get(wanted) || (BUILT_IN_TEMPLATES.some((b) => b.id === wanted) ? wanted : null);
+    if (mapped) summaryTemplate = mapped;
+  }
+  return { customTemplates: list, summaryTemplate, added, same, full, found };
 }

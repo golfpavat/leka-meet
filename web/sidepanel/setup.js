@@ -83,6 +83,13 @@ export function createSetup({ getState, send, MSG, steps, act }) {
   return { render, restart, syncSection, isActive: () => active };
 }
 
+// What the user can see in a form, so a step can tell whether anything changed.
+// Typed secrets count as a change on their own (they are never shown back).
+export function formSnapshot(form) {
+  return JSON.stringify([...form.elements].filter((el) => el.id && el.type !== 'submit' && el.type !== 'button')
+    .map((el) => [el.id, el.type === 'checkbox' ? el.checked : el.type === 'password' ? !!el.value.trim() : el.value]));
+}
+
 // Save the (borrowed) AI provider form when something in it changed; resolves true when saved.
 // Call synchronously from a click: the form's submit asks for site access first.
 export function saveProviderForm(form, changed) {

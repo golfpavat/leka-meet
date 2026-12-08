@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Leka_Meet</title>
+  <title data-app-name>Ai Leka</title>
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body data-phase="ready" data-view="meeting">
@@ -11,7 +11,7 @@
 
   <header class="app-header">
     <div class="header-row">
-      <h1>Leka_Meet</h1>
+      <h1 data-app-name>Ai Leka</h1>
       <div class="header-actions">
         <button type="button" id="open-history" data-icon="history" class="secondary small">Past sessions</button>
         <button type="button" id="open-settings" data-icon="settings" class="icon-button" aria-label="Settings" aria-expanded="false" aria-controls="settings-view"></button>
@@ -41,7 +41,7 @@
         <div class="setup-top"><p class="eyebrow">Set up · <span id="setup-progress">1 of 3</span></p><button type="button" id="setup-skip" class="link-button">Skip setup</button></div>
         <h2 id="setup-title" tabindex="-1"></h2>
         <p id="setup-lead" class="hint"></p>
-        <div id="setup-choices" class="setup-choices" role="radiogroup" aria-label="How Leka_Meet listens" hidden>
+        <div id="setup-choices" class="setup-choices" role="radiogroup" aria-label="How Ai Leka listens" data-app-label="How {app} listens" hidden>
           <label class="choice"><input type="radio" name="setup-source" value="meet-captions" checked><span><strong>Meet captions</strong><small>Free, no key. Speaker names come from Google Meet.</small></span></label>
           <label class="choice"><input type="radio" name="setup-source" value="tab-audio"><span><strong>Mic + meeting audio</strong><small>Records the sound and transcribes it. Needs a speech-to-text key.</small></span></label>
         </div>
@@ -129,7 +129,7 @@
             <option value="meet-captions">Google Meet captions (speaker names, no key)</option>
             <option value="tab-audio">Microphone + tab audio + speech-to-text</option>
           </select>
-          <p class="hint" id="source-hint">Meet captions must be on. Leka_Meet tries to turn them on; if they stay off, press CC in Meet.</p>
+          <p class="hint" id="source-hint">Meet captions must be on. <span data-app-name>Ai Leka</span> tries to turn them on; if they stay off, press CC in Meet.</p>
         </div>
         <p class="hint">Start from your Google Meet tab. With audio, you still hear the meeting while it records.</p>
         <fieldset id="audio-extra" class="subfields" hidden>
@@ -146,8 +146,8 @@
         <div class="field">
         <label for="record-format">Saved recording format</label>
         <select id="record-format" name="recordFormat">
-        <option value="wav">WAV, 16 kHz (about 2 MB per minute)</option>
         <option value="opus">Compressed Opus (about 0.2 MB per minute)</option>
+        <option value="wav">WAV, 16 kHz (about 2 MB per minute)</option>
         </select>
         </div>
 
@@ -203,7 +203,7 @@
       <label for="api-key">API key</label>
       <div class="input-with-toggle">
       <input id="api-key" name="apiKey" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="api-key-hint">
-      <button type="button" id="toggle-key" class="secondary small" aria-pressed="false" aria-label="Show API key">Show</button>
+      <button type="button" id="toggle-key" class="icon-button reveal" data-reveal="api-key" data-label="API key" aria-pressed="false" aria-label="Show API key"></button>
       </div>
       <p class="hint" id="api-key-hint">Kept only on this device, and sent only to the service it belongs to.</p>
       </div>
@@ -230,7 +230,7 @@
       <legend>Local CLI</legend>
       <p class="hint">
       Uses the Codex, Claude Code or Gemini command-line tool you're already signed in to on this computer, so no key is needed.
-      It needs the Leka_Meet helper installed (see its README). Meeting text goes only to that tool.
+      It needs the <span data-app-name>Ai Leka</span> helper: see Set up the helper below. Meeting text goes only to that tool.
       </p>
       <div class="field">
       <label for="cli-model">Model (optional)</label>
@@ -240,6 +240,18 @@
       <button type="button" id="ping-native" class="secondary">Test native host</button>
       <span id="native-status" role="status" aria-live="polite" class="hint"></span>
       </div>
+      <details id="helper-setup" class="helper-setup">
+      <summary>Set up the helper</summary>
+      <ol>
+      <li>Install Node.js 18 or newer:
+      <span class="copy-line"><code id="node-command"></code><button type="button" id="copy-node-command" class="secondary small">Copy</button></span>
+      Then sign in to the command-line tool you want to use.</li>
+      <li><span id="helper-where">Open a terminal</span> and run:
+      <span class="copy-line"><code id="helper-command"></code><button type="button" id="copy-helper-command" class="secondary small">Copy</button></span></li>
+      <li>Quit the browser completely, open it again, then press Test native host.</li>
+      </ol>
+      <p class="hint">It needs no admin rights. If you load <span data-app-name>Ai Leka</span> from another folder later, run it again. <a id="helper-script" target="_blank" rel="noopener">See the installer</a> · <a id="helper-download" target="_blank" rel="noopener">Download it as a zip</a></p>
+      </details>
       </fieldset>
 
       <fieldset id="stt-fields" class="subfields" hidden>
@@ -257,8 +269,16 @@
       <p class="hint" id="stt-note"></p>
       <div class="field" id="stt-key-field" hidden>
       <label for="stt-api-key">Speech-to-text API key</label>
+      <div class="input-with-toggle">
       <input id="stt-api-key" name="sttApiKey" type="password" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Enter API key">
+      <button type="button" id="toggle-stt-key" class="icon-button reveal" data-reveal="stt-api-key" data-label="speech-to-text API key" aria-pressed="false" aria-label="Show speech-to-text API key"></button>
+      </div>
       <p class="hint">Kept only on this device, like the AI key.</p>
+      </div>
+      <div class="field" id="stt-base-url-field" hidden>
+      <label for="stt-base-url">Speech-to-text base URL</label>
+      <input id="stt-base-url" name="sttBaseUrl" type="url" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="https://…">
+      <p class="hint">Leave empty to use the provider's usual address.</p>
       </div>
       <div class="field">
       <label for="stt-model">Speech-to-text model</label>
@@ -274,6 +294,11 @@
       </div>
       </fieldset>
 
+      <div class="field">
+      <label for="profile-name">Name for the saved model</label>
+      <input id="profile-name" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="e.g. Claude for long meetings" aria-describedby="profile-name-hint">
+      <p class="hint" id="profile-name-hint">Save provider settings also keeps this model under that name. Blank = provider and model. The same name replaces it.</p>
+      </div>
       <div class="row">
       <button type="submit" id="save-provider">Save provider settings</button>
       <button type="button" id="test-provider" class="secondary">Test provider</button>
@@ -282,16 +307,38 @@
       <p id="provider-msg" class="hint" role="status" aria-live="polite"></p>
       </form>
 
+      <section id="settings-models" aria-labelledby="models-heading" class="card">
+        <h2 id="models-heading">Saved models</h2>
+        <p class="hint">Saved with Save provider settings. Under Past sessions you can pick any of them to summarize a meeting again. The provider above stays the one used automatically.</p>
+        <p class="hint" id="profiles-empty">No saved models yet.</p>
+        <ul id="profiles" class="profiles" hidden></ul>
+      </section>
+
       <section id="settings-summaries" aria-labelledby="sum-heading" class="card">
         <h2 id="sum-heading">Summaries</h2>
         <div class="field checkbox">
           <input id="auto-summarize" name="autoSummarize" type="checkbox" checked>
           <label for="auto-summarize">Summarize automatically when the meeting ends</label>
         </div>
+        <div class="field checkbox">
+          <input id="capture-chat" name="captureChat" type="checkbox" checked>
+          <label for="capture-chat">Keep the meeting chat</label>
+        </div>
+        <p class="hint">Messages typed in Meet's chat go into the transcript and the summary, marked as chat.</p>
+        <div class="field checkbox">
+          <input id="chat-sweep" name="chatSweepOnStop" type="checkbox" checked>
+          <label for="chat-sweep">At Stop, open Meet's chat for a moment to collect every message</label>
+        </div>
+        <p class="hint">Catches messages sent before you pressed Start, and long ones Meet cuts short in pop-ups.</p>
         <div class="field">
           <label for="summary-template">Summary template</label>
           <div class="row"><select id="summary-template"></select><button type="button" id="edit-templates" data-icon="summary" class="secondary small">Edit templates</button></div>
           <p class="hint" id="summary-template-hint"></p>
+        </div>
+        <div class="field">
+          <label for="summary-language">Summary language</label>
+          <select id="summary-language"></select>
+          <p class="hint">“Same as the meeting” writes in the language people spoke. Pick one to always get the summary in it, translated if needed. You can change it for one meeting under Past sessions.</p>
         </div>
         <p class="hint">Runs in the background when the meeting ends, even if you close this panel. “Record only” meetings are transcribed first. Every meeting is under Past sessions. Meeting text goes only to the AI provider you chose.</p>
       </section>
@@ -316,6 +363,17 @@
           <button type="button" id="save-now" data-icon="download" class="secondary">Save now</button>
         </div>
         <p id="save-dir-status" class="hint" role="status" aria-live="polite"></p>
+      </section>
+      <section id="settings-appearance" aria-labelledby="appearance-heading" class="card">
+        <h2 id="appearance-heading">Appearance</h2>
+        <div class="field">
+          <label for="theme">Theme</label>
+          <select id="theme" name="theme">
+            <option value="auto">Auto (follow the system)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
       </section>
       <p class="settings-foot"><button type="button" id="rerun-setup" class="link-button">Run the setup again</button></p>
     </div>

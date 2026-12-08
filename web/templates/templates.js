@@ -1,7 +1,8 @@
 // Summary templates page: browse the built-in templates, make your own, pick the default.
 // Templates live in settings.customTemplates; the background cleans them on save.
 import { MSG } from '../lib/types.js';
-import { BUILT_IN_TEMPLATES, DEFAULT_TEMPLATE_ID, LIMITS, SECTION_FORMATS, allTemplates, resolveTemplate } from '../lib/templates.js';
+import { APP_NAME } from '../lib/brand.js';
+import { BUILT_IN_TEMPLATES, DEFAULT_TEMPLATE_ID, LIMITS, SECTION_FORMATS, allTemplates, resolveTemplate, templatesBackup, importTemplates } from '../lib/templates.js';
 import { createFeedback, feedbackError } from '../sidepanel/feedback.js';
 import { applyIcons } from '../sidepanel/icons.js';
 // set a button's text and keep its icon
@@ -14,7 +15,7 @@ const fb = createFeedback({ errorsEl: $('errors'), announce: (t) => { $('announc
 const bind = (button, fn) => button.addEventListener('click', () => fb.act(button, fn));
 async function send(type, fields = {}) {
   const reply = await chrome.runtime.sendMessage({ type, ...fields });
-  if (!reply || reply.error) throw new Error(reply?.error || 'Leka_Meet did not reply. Reload this page.');
+  if (!reply || reply.error) throw new Error(reply?.error || `${APP_NAME} did not reply. Reload this page.`);
   return reply;
 }
 
@@ -66,6 +67,8 @@ function renderList() {
     ...(mine.length ? mine.map(item) : [el('p', 'None yet. Make a copy of a built-in template, or start a new one.', 'empty')]),
   );
   $('new').disabled = mine.length >= LIMITS.custom;
+  $('export').disabled = !mine.length;
+  $('export').title = mine.length ? 'Save your templates to a file' : 'Nothing to export yet: make a template first';
 }
 
 function open(id) {
@@ -204,6 +207,47 @@ $('back').addEventListener('click', () => {
 });
 mobile.addEventListener('change', () => { document.body.classList.toggle('detail', mobile.matches && !!editing); });
 addEventListener('beforeunload', (e) => { if ($('editor').dataset.dirty) e.preventDefault(); });
+
+// ---------- Back: to Past sessions when it opened this page, else close this tab ----------
+// Extension pages get no referrer, so Past sessions says so in the link (?from=history).
+const cameFrom = new URLSearchParams(location.search).get('from') === 'history' ? 'history' : '';
+const leaveText = cameFrom ? 'Past sessions' : 'Back';
+const leaveTitle = cameFrom ? 'Go back to Past sessions' : `Close this tab and go back to ${APP_NAME}`;
+const leaveToPast = async () => {
+  if (editing && !confirmLeave()) return;
+  delete $('editor').dataset.dirty; // already confirmed
+  if (cameFrom) { if (history.length > 1) history.back(); else location.href = '../history/history.html'; return; }
+  try { const api = globalThis.browser || chrome; const tab = await api.tabs.getCurrent(); if (tab?.id != null) { await api.tabs.remove(tab.id); return; } } catch { /* not a tab */ }
+  window.close();
+};
+for (const button of [$('leave'), $('leave-list')]) {
+  label(button, leaveText);
+  button.title = leaveTitle;
+  button.addEventListener('click', leaveToPast);
+}
+
+// ---------- backup: Export / Import your own templates ----------
+bind($('export'), async () => {
+  const { filename, text, count } = templatesBackup(settings);
+  if (!count) throw feedbackError('Nothing to export yet', ['Make a template first: copy a built-in one, or press “New template”.']);
+  const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  fb.toast(`Exported ${count} template${count === 1 ? '' : 's'}`);
+});
+bind($('import'), async () => { $('import-file').value = ''; $('import-file').click(); return false; });
+$('import-file').addEventListener('change', () => fb.act($('import'), async () => {
+  const file = $('import-file').files?.[0];
+  if (!file) return false;
+  let data = null;
+  try { data = JSON.parse(await file.text()); } catch { /* reported below */ }
+  const latest = (await send(MSG.GET_STATE)).settings || settings; // merge into what is stored now
+  const r = importTemplates(latest, data);
+  if (!r.found) throw feedbackError('No templates in that file', ['Pick a file made with “Export” on this page.']);
+  if (r.added || r.summaryTemplate !== latest.summaryTemplate) await save({ customTemplates: r.customTemplates, summaryTemplate: r.summaryTemplate });
+  const parts = [r.added && `Added ${r.added} template${r.added === 1 ? '' : 's'}`, r.same && `${r.same} already here`, r.full && `${r.full} skipped (you can keep ${LIMITS.custom})`].filter(Boolean);
+  fb.toast(parts.join(' · ') || 'Nothing new in that file');
+  if (r.added) { selected = r.customTemplates[r.customTemplates.length - r.added].id; renderList(); renderView(); }
+}));
 
 // edits from another window or the side panel
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.settings) load().catch(fb.showError); });

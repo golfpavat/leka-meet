@@ -25,6 +25,8 @@ export const NATIVE_HOST_NAME = 'com.meet_transcriber.native_host';
 export const MSG = Object.freeze({
   // content script -> service worker
   CAPTION_EVENT: 'mt:caption-event',
+  CHAT_EVENT: 'mt:chat-event',     // content/meet-chat.js: { messages: [{ id, sender, text, time, seenAt }] }
+  CHAT_SWEEP: 'mt:chat-sweep',     // to the Meet tab at Stop: open the chat, read it all -> { messages }
   CAPTIONS_STATUS: 'mt:captions-status',
   MEETING_INFO: 'mt:meeting-info',
   MEETING_ENDED: 'mt:meeting-ended', // content script saw the call end
@@ -44,6 +46,9 @@ export const MSG = Object.freeze({
   EXPORT: 'mt:export',
   PING_NATIVE_HOST: 'mt:ping-native-host',
   TEST_PROVIDER: 'mt:test-provider',
+  SAVE_AI_PROFILE: 'mt:save-ai-profile',   // { profile: { id?, name, provider, baseUrl, model }, key? } -> { profile, replaced }
+  DELETE_AI_PROFILE: 'mt:delete-ai-profile', // { id }
+  LIST_MODELS: 'mt:list-models',           // { provider, purpose: 'chat'|'stt', form: { cfg, key } } -> { models: [{ id, name }] }
   TEST_STT: 'mt:test-stt',
   // offscreen <-> service worker
   OFFSCREEN_READY: 'mt:offscreen-ready',
@@ -69,7 +74,10 @@ export const MSG = Object.freeze({
   EXPORT_SESSION: 'mt:export-session',     // { id, format } -> { filename, mime, text }
   SESSIONS_CHANGED: 'mt:sessions-changed', // broadcast { id } when an archived session changed
   OPEN_HISTORY: 'mt:open-history',         // { id? } open the past-sessions page
+  IMPORT_SESSIONS: 'mt:import-sessions',   // { sessions } read back from the output folder (lib/saved-sessions.js) -> { added }
+  EDIT_SESSION: 'mt:edit-session',         // { id, edit } title or transcript corrections -> { ok, changed }
   SESSION_SAVED: 'mt:session-saved',       // { id, folder } outputs/streamed audio went to this subfolder
+  RENAME_FOLDER: 'mt:rename-folder',       // { id, folder, newFolder, edit?: { title } }
   REVEAL_FOLDER: 'mt:reveal-folder',       // { id } open the session's saved folder (native helper)
   CLAIM_SAVE: 'mt:claim-save',           // { key, owner, action: 'claim'|'renew'|'done'|'release' } -> { claimed, done }: one panel saves each meeting/update
   TRASH_FOLDER: 'mt:trash-folder',         // { id } move the session's saved folder to the Trash (native helper)
@@ -121,15 +129,20 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoEnableCaptions: true,
   autoClean: false, // run provider speaker-reconciliation automatically on stop
   autoSummarize: true, // after the meeting: summarize in the background (transcribes record-only audio first)
+  captureChat: true,      // keep the messages typed in Meet's chat (lib/chat.js)
+  chatSweepOnStop: true,  // at Stop, open Meet's chat panel for a moment to read every message
   setupDone: false, // the first-run setup card was finished or skipped
+  theme: 'auto', // 'auto' follows the system, or 'light' / 'dark'
   summaryTemplate: 'standard', // lib/templates.js id: built-in, or one of customTemplates
+  aiProfiles: [],              // saved AI models (lib/ai-profiles.js): Past sessions can summarize again with any
+  summaryLanguage: '',         // lib/languages.js code; '' = the language the meeting was held in
   customTemplates: [],         // the user's own summary templates
   sttLanguage: '', // e.g. "en"; empty = auto
   sttProvider: '', // '' = same as the AI provider; else one of STT_PROVIDERS
   chunkSeconds: 10,
   // audio capture (tab-audio source)
   recordMode: 'live',
-  recordFormat: 'wav',
+  recordFormat: 'opus',
   captureMic: true,   // record your microphone too (mixed with meeting tab)
   streamToDisk: false, // write arriving audio chunks with the File System Access API
   captureTab: true,   // capture meeting tab audio

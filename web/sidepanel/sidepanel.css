@@ -13,15 +13,18 @@
   --provisional: #7a7a7a;
   --rec: #d93025;            /* recording only */
   --ok-bg: color-mix(in srgb, var(--ok, #146c2e) 9%, var(--bg));
-  /* shared spacing (4/8 scale), radii and icon size: every Leka_Meet page uses these */
+  /* shared spacing (4/8 scale), radii and icon size: every page of the extension uses these */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
   --radius-s: 6px; --radius-m: 10px;
   --icon: 1.15em;
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #16181d;
     --fg: #ececec;
     --muted: #a8a8a8;
@@ -37,6 +40,21 @@
   }
 }
 
+:root[data-theme="dark"] {
+  --bg: #16181d;
+  --fg: #ececec;
+  --muted: #a8a8a8;
+  --border: #8a8a8a;
+  --border-soft: #3a3a3a;
+  --card: #1f2229;
+  --accent: #8ab4f8;
+  --accent-fg: #10233f;
+  --danger: #f28b82;
+  --focus: #8ab4f8;
+  --provisional: #9a9a9a;
+  --rec: #f28b82;
+}
+
 * { box-sizing: border-box; }
 
 body {
@@ -44,8 +62,16 @@ body {
   padding: 1rem;
   background: var(--bg);
   color: var(--fg);
-  max-inline-size: 60ch;
 }
+
+/* ---------- width: fill the panel; wide panels get Settings in two columns ---------- */
+@media (min-width: 46rem) {
+  #settings-view:not([hidden]) { columns: 2; column-gap: 1rem; }
+  #settings-view > .settings-head, #settings-view > .settings-foot { column-span: all; }
+  #settings-view > .card, #settings-view > form.card { break-inside: avoid; display: block; margin-block: 0 1rem; }
+  #settings-view > .settings-head { margin-block-end: 1rem; }
+}
+
 
 /* ---------- focus ---------- */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
@@ -112,6 +138,7 @@ input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: var(--ac
 
 .input-with-toggle { display: flex; gap: 0.5rem; align-items: stretch; }
 .input-with-toggle > input { flex: 1; }
+.input-with-toggle > .reveal { min-width: 44px; min-height: 44px; border: 1px solid var(--border); background: var(--bg); }
 
 /* ---------- buttons ---------- */
 button {
@@ -139,7 +166,8 @@ button[disabled], button[aria-disabled="true"] { opacity: 0.5; cursor: not-allow
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ok: #146c2e;
 }
-@media (prefers-color-scheme: dark) { :root { --ok: #6dd58c; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ok: #6dd58c; } }
+:root[data-theme="dark"] { --ok: #6dd58c; }
 button { --ink: var(--accent-fg); position: relative; color: var(--ink);
   transition: transform var(--t-press) var(--ease-out), background-color var(--t-ui) var(--ease-out),
     border-color var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), color var(--t-ui) var(--ease-out); }
@@ -355,9 +383,37 @@ body[data-setup="on"] #ready-card, body[data-setup="on"] #recent { display: none
 .choice small { color: var(--muted); }
 /* a Settings section borrowed by a setup step: just its fields, no card or extras */
 #setup-slot > .in-setup { border: 0; padding: 0; margin: var(--space-2) 0 0; background: none; }
-.in-setup > h2, .in-setup #base-url-field, .in-setup .field:has(#model), .in-setup .field:has(#store-keys-locally),
-.in-setup #save-provider, .in-setup #test-provider, .in-setup #clear-key, .in-setup #ping-native,
-.in-setup .field:has(#stream-to-disk), .in-setup #save-now, .in-setup #save-status,
-.in-setup .field:has(#stt-model), .in-setup .field:has(#stt-language), .in-setup .row:has(#test-stt) { display: none; }
+/* everything a Settings section offers, minus its own Save (the step's Next saves) */
+.in-setup > h2, .in-setup #save-provider, .in-setup #clear-key, .in-setup #save-now, .in-setup #save-status { display: none; }
 .setup-nav { justify-content: space-between; }
 .settings-foot { margin: var(--space-4) 0 var(--space-2); text-align: center; font-size: 0.9rem; }
+
+/* model picker (sidepanel/model-picker.js) */
+.model-pop { margin-block: 0.4rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-s, 8px); background: var(--bg); padding: 0.5rem; display: grid; gap: 0.4rem; }
+.model-pop[hidden] { display: none; }
+.model-pop input[type=search] { width: 100%; min-height: 40px; }
+.model-status { margin: 0; }
+.model-list { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow: auto; overscroll-behavior: contain; }
+.model-option { display: grid; gap: 1px; padding: 0.45rem 0.55rem; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.model-option:hover, .model-option[data-active] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.model-option[aria-selected=true] .model-id { font-weight: 650; }
+.model-option[aria-selected=true] .model-id::after { content: ' ✓'; color: var(--accent); }
+.model-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86rem; }
+.model-name { color: var(--muted); font-size: 0.78rem; }
+
+/* Settings → Saved models */
+.profiles { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.profiles[hidden] { display: none; }
+.profile { padding: 0.6rem 0.75rem; border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 10px; }
+.profile strong { display: block; overflow-wrap: anywhere; }
+.profile .hint { display: block; overflow-wrap: anywhere; margin: 0.15rem 0 0; }
+.profile .row { margin-block-start: 0.4rem; }
+
+/* Local CLI → Set up the helper */
+.helper-setup { margin-block-start: 0.75rem; }
+.helper-setup[hidden] { display: none; }
+.helper-setup summary { cursor: pointer; font-weight: 600; }
+.helper-setup a { color: var(--accent); }
+.helper-setup ol { margin: 0.5rem 0 0; padding-inline-start: 1.25rem; display: grid; gap: 0.4rem; }
+.copy-line { display: flex; gap: 0.5rem; align-items: center; margin-block-start: 0.35rem; }
+.copy-line code { flex: 1; min-width: 0; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(127,127,127,.14); font-size: 0.8rem; overflow-wrap: anywhere; user-select: all; }

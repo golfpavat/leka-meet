@@ -5,10 +5,18 @@ import { MSG, SOURCE, PROVIDER, CLI_PROVIDERS, PROVIDER_DEFAULTS, STT_PROVIDERS,
 import { openStreamingWav, appendPcm16, closeStreamingWav, base64ToInt16 } from '../lib/streaming-wav.js';
 import { createFeedback, feedbackError, friendlyError } from './feedback.js';
 import { fillTemplateSelect, describeTemplate } from '../templates/picker.js';
-import { applyIcons } from './icons.js';
+import { applyIcons, wireReveal } from './icons.js';
 import { summaryLine, meetingTitle, setLine } from './result-card.js';
 import { createViews } from './views.js';
-import { createSetup, saveProviderForm } from './setup.js';
+import { createSetup, saveProviderForm, formSnapshot } from './setup.js';
+import { attachModelPicker } from './model-picker.js';
+import { attachSavedModels } from './saved-models.js';
+import { attachHelperSetup } from './helper-setup.js';
+import { applyTheme } from './theme.js';
+import { APP_NAME, DATA_APP_ID } from '../lib/brand.js';
+import { fillLanguageSelect } from '../lib/languages.js';
+import { meetingFolderName } from '../lib/naming.js';
+import { sessionsFromDirectory } from '../lib/saved-sessions.js';
 import { base64ToBuffer } from '../offscreen/wav.js';
 import { putRecording, getRecording, hasRecording, recordingBytes } from '../lib/recordings.js';
 
@@ -22,7 +30,7 @@ const els = {
   storeKeysLocally: $('store-keys-locally'), clearKey: $('clear-key'),
   byokFields: $('byok-fields'), cliFields: $('cli-fields'), sttFields: $('stt-fields'),
   cliModel: $('cli-model'), pingNative: $('ping-native'), nativeStatus: $('native-status'),
-  sttModel: $('stt-model'), sttProvider: $('stt-provider'), sttKeyField: $('stt-key-field'), sttApiKey: $('stt-api-key'), testStt: $('test-stt'), sttMsg: $('stt-msg'), sttLanguage: $('stt-language'), sttNote: $('stt-note'), baseUrlField: $('base-url-field'),
+  sttModel: $('stt-model'), sttProvider: $('stt-provider'), sttKeyField: $('stt-key-field'), sttApiKey: $('stt-api-key'), testStt: $('test-stt'), sttMsg: $('stt-msg'), sttLanguage: $('stt-language'), sttNote: $('stt-note'), baseUrlField: $('base-url-field'), sttBaseUrlField: $('stt-base-url-field'), sttBaseUrl: $('stt-base-url'),
   providerMsg: $('provider-msg'), saveProvider: $('save-provider'),
   transcript: $('transcript'), segCount: $('seg-count'),
   clean: $('clean'), summarize: $('summarize'), cleaned: $('cleaned'), summary: $('summary'),
@@ -34,7 +42,8 @@ const els = {
   autoSave: $('auto-save'), chooseDir: $('choose-dir'), saveNow: $('save-now'), saveDirStatus: $('save-dir-status'),
   streamToDisk: $('stream-to-disk'),
   openHistory: $('open-history'), lastSession: $('last-session'), lastSessionText: $('last-session-text'), openLastSession: $('open-last-session'),
-  autoSummarize: $('auto-summarize'),
+  autoSummarize: $('auto-summarize'), captureChat: $('capture-chat'), chatSweep: $('chat-sweep'),
+  theme: $('theme'), profileName: $('profile-name'),
 };
 // ---- streaming-to-disk (recordings via File System Access; serialized) ----
 let streamWriter = null;
@@ -218,6 +227,12 @@ function renderSttFields() {
   if (els.sttApiKey.dataset.provider !== keyProvider) els.sttApiKey.value = '';
   els.sttApiKey.dataset.provider = keyProvider;
   els.sttKeyField.hidden = !separate;
+  if (els.sttBaseUrl) {
+    els.sttBaseUrlField.hidden = !separate;
+    if (els.sttBaseUrl.dataset.provider !== keyProvider) els.sttBaseUrl.value = separate ? (state.settings?.providers?.[stt]?.baseUrl || '') : '';
+    els.sttBaseUrl.dataset.provider = keyProvider;
+    els.sttBaseUrl.placeholder = providerDefaults(stt).baseUrl || 'https://…';
+  }
   els.sttApiKey.placeholder = state.hasKey?.[stt] ? '(saved key on this device — type to replace)' : 'Enter API key';
   const d = providerDefaults(stt);
   els.sttModel.placeholder = d.sttModel || '(provider default)';
@@ -246,11 +261,17 @@ function applyProviderUI(p) {
   }
   // show STT fields for the tab-audio source (STT can use its own provider)
   els.sttFields.hidden = els.source.value !== SOURCE.TAB_AUDIO;
+  const hint = $('source-hint');
+  if (hint) hint.textContent = els.source.value === SOURCE.TAB_AUDIO
+    ? `Meet captions are optional here. If they are on, ${APP_NAME} uses them only to learn who is speaking, for the cleaned transcript.`
+    : `Meet captions must be on. ${APP_NAME} tries to turn them on; if they stay off, press CC in Meet.`;
   // show audio-capture controls only for tab-audio source
   if (els.audioExtra) els.audioExtra.hidden = els.source.value !== SOURCE.TAB_AUDIO;
 }
 
 function fillProviderForm(settings, hasKey) {
+  els.theme.value = settings.theme || 'auto';
+  applyTheme(settings.theme);
   const p = settings.provider || PROVIDER.OPENAI_COMPATIBLE;
   els.provider.value = p;
   els.source.value = settings.source || SOURCE.MEET_CAPTIONS;
@@ -263,7 +284,7 @@ function fillProviderForm(settings, hasKey) {
   els.cliModel.value = cfg.model || '';
   els.sttLanguage.value = settings.sttLanguage || '';
   els.storeKeysLocally.checked = settings.storeKeysLocally !== false;
-  els.recordFormat.value = settings.recordFormat || 'wav';
+  els.recordFormat.value = settings.recordFormat || 'opus';
   if (els.recordMode) els.recordMode.value = settings.recordMode || 'live';
   if (els.captureMic) els.captureMic.checked = settings.captureMic !== false;
   if (els.followMeetMute) els.followMeetMute.checked = settings.followMeetMute !== false;
@@ -271,6 +292,7 @@ function fillProviderForm(settings, hasKey) {
   if (els.micDevice) els.micDevice.value = settings.micDeviceId || '';
   if (els.autoSave) els.autoSave.checked = settings.autoSave === true;
   if (els.autoSummarize) els.autoSummarize.checked = settings.autoSummarize !== false;
+  renderChatSettings(settings);
   renderTemplatePicker(settings);
   if (els.streamToDisk) els.streamToDisk.checked = settings.streamToDisk === true;
   // never echo the key back; show only a placeholder
@@ -309,6 +331,10 @@ els.captureMic?.addEventListener('change', () => persistAudioSetting({ captureMi
 els.followMeetMute?.addEventListener('change', () => persistAudioSetting({ followMeetMute: els.followMeetMute.checked }));
 els.captureTab?.addEventListener('change', () => persistAudioSetting({ captureTab: els.captureTab.checked }));
 els.micDevice?.addEventListener('change', () => persistAudioSetting({ micDeviceId: els.micDevice.value }));
+els.theme?.addEventListener('change', async () => {
+  applyTheme(els.theme.value);
+  try { await send(MSG.SET_SETTINGS, { patch: { theme: els.theme.value } }); } catch (err) { showError(err); }
+});
 
 els.refreshMics?.addEventListener('click', () => act(els.refreshMics, async () => {
   {
@@ -366,19 +392,85 @@ els.provider.addEventListener('change', () => {
   applyProviderUI(p);
 });
 els.sttProvider?.addEventListener('change', () => { renderSttFields(); });
-els.testStt?.addEventListener('click', () => act(els.testStt, async () => {
-  els.sttMsg.textContent = '';
-  const r = await send(MSG.TEST_STT);
-  els.sttMsg.textContent = `Works: ${providerDefaults(r.provider).label || r.provider}${r.model ? ` · ${r.model}` : ''}`;
-  fb.pulseText(els.sttMsg);
-}));
 
-els.toggleKey.addEventListener('click', () => {
-  const show = els.apiKey.type === 'password';
-  els.apiKey.type = show ? 'text' : 'password';
-  els.toggleKey.setAttribute('aria-pressed', String(show));
-  els.toggleKey.textContent = show ? 'Hide' : 'Show';
+// Ask for site access to these endpoints. Call straight from a click, before any await.
+function askAccess(urls) {
+  const origins = [];
+  for (const u of urls) {
+    if (!u) continue;
+    let origin = null;
+    try { origin = new URL(u).origin; } catch { /* invalid URL; the request will say so */ }
+    if (origin && /^https?:\/\//.test(origin) && !origins.includes(`${origin}/*`)) origins.push(`${origin}/*`);
+  }
+  return origins.length ? chrome.permissions.request({ origins }).then((ok) => ({ ok, origins })) : Promise.resolve({ ok: true, origins });
+}
+const notAllowed = (origins) => feedbackError('Access not allowed', ['Try again and choose Allow.'], `Not granted: ${origins.join(', ')}`);
+
+const savedModels = attachSavedModels({
+  send, act: fb.act, toast: (t) => fb.toast(t),
+  loadForm: (prof) => {
+    els.provider.value = prof.provider;
+    els.provider.dispatchEvent(new Event('change')); // that provider's own fields first
+    if (CLI.has(prof.provider)) els.cliModel.value = prof.model || '';
+    else { els.baseUrl.value = prof.baseUrl || ''; els.model.value = prof.model || ''; }
+    applyProviderUI(prof.provider);
+    els.providerForm.scrollIntoView({ block: 'start' });
+  },
 });
+
+// What the STT part of the form says right now (saved or not), for Test.
+function sttFormNow() {
+  const { p, cfg } = readProviderCfg();
+  const prov = (els.sttProvider && els.sttProvider.value) || p;
+  const own = prov !== p;
+  const baseUrl = own ? (els.sttBaseUrl?.value.trim() || '') : (cfg.baseUrl || '');
+  const sttModel = els.sttModel.value.trim();
+  return {
+    provider: prov,
+    cfg: { ...(baseUrl ? { baseUrl } : {}), ...(sttModel ? { sttModel } : {}) },
+    key: (own ? els.sttApiKey?.value : els.apiKey.value)?.trim() || '',
+    language: els.sttLanguage.value.trim(),
+    url: baseUrl || state.settings?.providers?.[prov]?.baseUrl || providerDefaults(prov).baseUrl,
+  };
+}
+
+// Browse the models the endpoint lists (what is typed counts, saved or not).
+const aiEndpoint = () => { const { p, cfg } = readProviderCfg(); return { p, cfg, key: els.apiKey.value.trim(), url: cfg.baseUrl || state.settings?.providers?.[p]?.baseUrl || providerDefaults(p).baseUrl }; };
+attachModelPicker(els.model, {
+  cacheKey: () => { const e = aiEndpoint(); return [e.p, e.url, e.key].join('\n'); },
+  load: () => {
+    const e = aiEndpoint();
+    return askAccess([e.url]).then(({ ok, origins }) => { // asked inside the click
+      if (!ok) throw notAllowed(origins);
+      return send(MSG.LIST_MODELS, { provider: e.p, purpose: 'chat', form: { cfg: { baseUrl: e.cfg.baseUrl }, key: e.key } });
+    }).then((r) => r.models);
+  },
+});
+attachModelPicker(els.sttModel, {
+  cacheKey: () => { const f = sttFormNow(); return [f.provider, f.url, f.key].join('\n'); },
+  load: () => {
+    const f = sttFormNow();
+    return askAccess([f.url]).then(({ ok, origins }) => {
+      if (!ok) throw notAllowed(origins);
+      return send(MSG.LIST_MODELS, { provider: f.provider, purpose: 'stt', form: { cfg: { baseUrl: f.cfg.baseUrl }, key: f.key } });
+    }).then((r) => r.models);
+  },
+});
+
+els.testStt?.addEventListener('click', () => {
+  const form = sttFormNow();
+  const access = askAccess([form.url]); // nothing awaited before this
+  act(els.testStt, async () => {
+    els.sttMsg.textContent = '';
+    const { ok, origins } = await access;
+    if (!ok) throw notAllowed(origins);
+    const r = await send(MSG.TEST_STT, { form });
+    els.sttMsg.textContent = `Works: ${providerDefaults(r.provider).label || r.provider}${r.model ? ` · ${r.model}` : ''}`;
+    fb.pulseText(els.sttMsg);
+  });
+});
+
+wireReveal();
 
 els.providerForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -392,7 +484,8 @@ els.providerForm.addEventListener('submit', async (e) => {
   const keyToSave = els.apiKey.value;
   const sttKey = sttProv !== p ? els.sttApiKey.value : '';
   const textBase = isCli ? '' : (cfg.baseUrl || providerDefaults(p).baseUrl);
-  const sttBase = sttProv === p ? textBase : (state.settings?.providers?.[sttProv]?.baseUrl || providerDefaults(sttProv).baseUrl);
+  const sttOwnBase = sttProv !== p ? (els.sttBaseUrl?.value.trim() || '') : '';
+  const sttBase = sttProv === p ? textBase : (sttOwnBase || providerDefaults(sttProv).baseUrl);
   let permPromise = null;
   const origins = [];
   for (const u of [textBase, els.source.value === SOURCE.TAB_AUDIO && sttBase]) {
@@ -410,7 +503,7 @@ els.providerForm.addEventListener('submit', async (e) => {
     const sttModel = els.sttModel.value.trim();
     const providersPatch = { [p]: cfg };
     if (sttProv === p) { if (sttModel) cfg.sttModel = sttModel; }
-    else providersPatch[sttProv] = { ...(state.settings?.providers?.[sttProv] || {}), sttModel: sttModel || undefined };
+    else providersPatch[sttProv] = { ...(state.settings?.providers?.[sttProv] || {}), sttModel: sttModel || undefined, baseUrl: sttOwnBase || undefined };
 
     // persist non-secret provider config + settings
     await send(MSG.SET_SETTINGS, {
@@ -427,23 +520,38 @@ els.providerForm.addEventListener('submit', async (e) => {
     if (!isCli && keyToSave) await send(MSG.SET_PROVIDER_KEY, { provider: p, key: keyToSave });
     if (sttKey && sttProv !== p) await send(MSG.SET_PROVIDER_KEY, { provider: sttProv, key: sttKey });
     if (els.sttApiKey) { els.sttApiKey.value = ''; if (sttKey) { state.hasKey = { ...(state.hasKey || {}), [sttProv]: true }; els.sttApiKey.placeholder = '(saved key on this device — type to replace)'; } }
+    // the model is saved with the provider, under the name typed above (blank = provider and model)
+    const savedModel = await send(MSG.SAVE_AI_PROFILE, {
+      profile: { name: els.profileName?.value.trim() || '', provider: p, baseUrl: isCli ? '' : cfg.baseUrl || '', model: cfg.model || '' },
+      key: isCli ? '' : keyToSave,
+    });
+    if (els.profileName) els.profileName.value = '';
     // reset key field after save
     els.apiKey.value = '';
     els.apiKey.placeholder = '(saved key on this device — type to replace)';
     els.providerMsg.textContent = '';
-    toast('Provider settings saved');
+    toast(`Provider settings saved · model saved: ${savedModel.profile.name}`);
     return true;
   });
   // lets the first-run setup know the key was saved (or not)
   els.providerForm.dispatchEvent(new CustomEvent(saved === true ? 'provider-saved' : 'provider-save-failed'));
 });
 
-els.testProvider?.addEventListener('click', () => act(els.testProvider, async () => {
-  els.providerMsg.textContent = '';
-  const r = await send(MSG.TEST_PROVIDER, { provider: els.provider.value });
-  els.providerMsg.textContent = `Works${r?.sample ? `: “${r.sample}”` : ''}`;
-  fb.pulseText(els.providerMsg);
-}));
+// Test what is typed in the form, saved or not (the key field is empty once saved: the saved key is used).
+els.testProvider?.addEventListener('click', () => {
+  const { p, cfg } = readProviderCfg();
+  const isCli = CLI.has(p);
+  const access = isCli ? Promise.resolve({ ok: true, origins: [] })
+    : askAccess([cfg.baseUrl || state.settings?.providers?.[p]?.baseUrl || providerDefaults(p).baseUrl]); // nothing awaited before this
+  act(els.testProvider, async () => {
+    els.providerMsg.textContent = '';
+    const { ok, origins } = await access;
+    if (!ok) throw notAllowed(origins);
+    const r = await send(MSG.TEST_PROVIDER, { provider: p, form: { cfg, key: isCli ? '' : els.apiKey.value.trim() } });
+    els.providerMsg.textContent = `Works${r?.sample ? `: “${r.sample}”` : ''}`;
+    fb.pulseText(els.providerMsg);
+  });
+});
 
 els.clearKey.addEventListener('click', () => act(els.clearKey, async () => {
   await send(MSG.CLEAR_PROVIDER_KEY, { provider: els.provider.value });
@@ -452,12 +560,22 @@ els.clearKey.addEventListener('click', () => act(els.clearKey, async () => {
   toast('Saved key cleared');
 }));
 
+// The helper answers, but can't find the command-line tool picked as provider.
+function cliMissing(res, p) {
+  const cli = PROVIDER_DEFAULTS[p]?.cli;
+  if (!cli || !res.available || res.available[cli]) return;
+  helperSetup.open();
+  throw feedbackError(`The helper can't find ${cli}`, [`Install ${cli} and sign in, so \`${cli}\` works in a terminal.`, 'Run the command under Set up the helper from that terminal, then reopen the browser.'], `Found: ${Object.keys(res.available).filter((k) => res.available[k]).join(', ') || 'none'}`);
+}
+const helperSetup = attachHelperSetup({ api: chrome, toast: (t) => fb.toast(t) });
 els.pingNative.addEventListener('click', () => act(els.pingNative, async () => {
   els.nativeStatus.textContent = '';
-  const res = await send(MSG.PING_NATIVE_HOST);
-  if (!res?.ok) throw new Error(`native host not reachable: ${res?.error || 'unknown'}`);
+  let res;
+  try { res = await send(MSG.PING_NATIVE_HOST); } catch (err) { helperSetup.open(); throw err; } // send throws on { error }
+  if (!res?.ok) { helperSetup.open(); throw new Error(`native host not reachable: ${res?.error || 'unknown'}`); }
   els.nativeStatus.textContent = `Connected${res.version ? ` (${res.version})` : ''}`;
   fb.pulseText(els.nativeStatus);
+  cliMissing(res, els.provider.value);
 }));
 
 // The side panel may not be able to show the mic prompt (e.g. Vivaldi).
@@ -521,7 +639,7 @@ els.stop.addEventListener('click', () => act(els.stop, async () => {
   finishing.add(id); // this handler finishes it, not the state watcher
   // Start the permission request while Stop still has user activation. Draining STT can take seconds.
   const outputDir = state.settings?.autoSave ? getSavedDir().then(async dir => {
-    await ensureDirPermission(dir, true);
+    try { await ensureDirPermission(dir, true); } catch { /* the prompt moved to a tab; the save waits for it */ }
     return dir;
   }) : null;
   const key = `finish:${id}`;
@@ -580,7 +698,12 @@ async function finishSession(session, { gesture = false, clearAfter = false, own
   await stopStreamingDisk();
   if (!session) return;
   watchLastSession(session.id);
-  await keepStreamedRecording(session);
+  if (streamedFolders.has(session.id)) {
+    await navigator.locks.request(`leka-meet-save:${session.id}`, async () => {
+      const latest = await send(MSG.GET_SESSION, { id: session.id });
+      await keepStreamedRecording(latest.session);
+    });
+  }
   // one panel (of several windows) saves it; the others take over only if that one goes away
   await saveOnce(`finish:${session.id}`, async () => {
     // not auto-saving: still clear after the meeting ended (it stays under Past sessions)
@@ -602,8 +725,9 @@ async function finishSession(session, { gesture = false, clearAfter = false, own
 async function keepStreamedRecording(session) {
   const stream = streamedFolders.get(session.id);
   if (!stream) return;
-  const { folder, ext } = stream;
-  send(MSG.SESSION_SAVED, { id: session.id, folder }).catch(() => {});
+  const { ext } = stream;
+  const folder = session.savedFolder || stream.folder;
+  if (!session.savedFolder) await send(MSG.SESSION_SAVED, { id: session.id, folder });
   if (session.source !== SOURCE.TAB_AUDIO || session.recordMode !== 'record-only') return;
   try {
     const dir = await getSavedDir();
@@ -742,7 +866,9 @@ async function saveAfterBackgroundWork(sess) {
 function renderTemplatePicker(settings) {
   const chosen = fillTemplateSelect($('summary-template'), settings, settings?.summaryTemplate);
   if (chosen && $('summary-template-hint')) $('summary-template-hint').textContent = chosen.description;
+  if (document.activeElement !== $('summary-language')) fillLanguageSelect($('summary-language'), settings?.summaryLanguage);
 }
+$('summary-language')?.addEventListener('change', (e) => persistAudioSetting({ summaryLanguage: e.target.value }));
 $('summary-template')?.addEventListener('change', (e) => {
   $('summary-template-hint').textContent = describeTemplate(state.settings, e.target.value);
   persistAudioSetting({ summaryTemplate: e.target.value });
@@ -755,6 +881,15 @@ function openHistory(id) {
 els.openHistory?.addEventListener('click', () => act(els.openHistory, () => openHistory()));
 els.openLastSession?.addEventListener('click', () => act(els.openLastSession, () => openHistory(lastSessionId)));
 els.autoSummarize?.addEventListener('change', () => persistAudioSetting({ autoSummarize: els.autoSummarize.checked }));
+// the meeting chat: kept with the transcript; at Stop the chat panel may open for a moment
+function renderChatSettings(settings) {
+  if (!els.captureChat) return;
+  els.captureChat.checked = settings.captureChat !== false;
+  els.chatSweep.checked = settings.chatSweepOnStop !== false;
+  els.chatSweep.disabled = !els.captureChat.checked;
+}
+els.captureChat?.addEventListener('change', () => { els.chatSweep.disabled = !els.captureChat.checked; persistAudioSetting({ captureChat: els.captureChat.checked }); });
+els.chatSweep?.addEventListener('change', () => persistAudioSetting({ chatSweepOnStop: els.chatSweep.checked }));
 
 function onSessionTransition(prev, next) {
   if (!prev || !next || prev.id !== next.id || finishing.has(next.id)) return;
@@ -847,35 +982,78 @@ function idbOpen() {
 async function idbGet(key) { const db = await idbOpen(); return new Promise((res, rej) => { const tx = db.transaction('handles', 'readonly').objectStore('handles').get(key); tx.onsuccess = () => res(tx.result); tx.onerror = () => rej(tx.error); }); }
 async function idbPut(key, val) { const db = await idbOpen(); return new Promise((res, rej) => { const tx = db.transaction('handles', 'readwrite').objectStore('handles').put(val, key); tx.onsuccess = () => res(); tx.onerror = () => rej(tx.error); }); }
 
-const safeName = (s) => (s || 'meeting').replace(/^\.+/, '_').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '_').slice(0, 80) || 'meeting';
 
 async function getSavedDir() { try { return (await idbGet('saveDir')) || null; } catch { return null; } }
+
+// Some side panels (Vivaldi) never show the folder picker or the folder prompt, and the call
+// never settles. A real prompt takes focus from the panel; if the panel keeps focus for
+// DIALOG_WAIT_MS, the prompt didn't appear and we finish in a tab instead (permission/folder.html).
+const DIALOG_WAIT_MS = 1500;
+const FOLDER_IN_TAB = 'FolderInTab';
+function withDialog(call) {
+  let timer;
+  const missing = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (document.hasFocus()) { const e = new Error('The folder prompt did not appear in the side panel.'); e.name = FOLDER_IN_TAB; reject(e); }
+    }, DIALOG_WAIT_MS);
+  });
+  const p = call();
+  p.catch(() => {}); // a late answer after we gave up must not surface as an unhandled rejection
+  return Promise.race([p, missing]).finally(() => clearTimeout(timer));
+}
+async function openFolderTab(allow) {
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`permission/folder.html${allow ? '?allow=1' : ''}`) });
+}
 
 async function ensureDirPermission(dir, request = false) {
   if (!dir) return false;
   try {
     if ((await dir.queryPermission({ mode: 'readwrite' })) === 'granted') return true;
-    if (request && (await dir.requestPermission({ mode: 'readwrite' })) === 'granted') return true;
-  } catch { /* ignore */ }
+    if (request && (await withDialog(() => dir.requestPermission({ mode: 'readwrite' }))) === 'granted') return true;
+  } catch (err) {
+    if (err?.name === FOLDER_IN_TAB) {
+      await openFolderTab(true);
+      throw feedbackError('Allow the folder in the new tab', ['Press “Allow folder” there.', 'Then come back and press “Save now”.'], err.message);
+    }
+  }
   return false;
 }
 
+function showFolder(dir) {
+  els.saveDirStatus.textContent = `Folder: ${dir.name}.`;
+  resultDir = dir;
+  importFromFolder(dir);
+}
+// Meetings already saved in this folder come back into Past sessions (e.g. after a reinstall).
+async function importFromFolder(dir) {
+  try {
+    if (await dir.queryPermission({ mode: 'read' }) !== 'granted') return;
+    const sessions = await sessionsFromDirectory(dir);
+    if (!sessions.length) return;
+    const r = await send(MSG.IMPORT_SESSIONS, { sessions });
+    if (r?.added) toast(`Past sessions: added ${r.added} meeting${r.added === 1 ? '' : 's'} from the folder`);
+  } catch (err) { console.warn('import from folder', err); }
+}
 async function chooseOutputDir() {
   if (!window.showDirectoryPicker) throw feedbackError("This browser can't pick folders", ['Use the Download buttons instead.']);
-  {
-    const dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'leka-meet-output' });
-    await idbPut('saveDir', dir);
-    try { await navigator.storage.persist(); } catch { /* ignore */ }
-    els.saveDirStatus.textContent = `Folder: ${dir.name}.`;
-    resultDir = dir;
-    announce('Folder chosen.');
-    return dir;
+  let dir;
+  try {
+    dir = await withDialog(() => window.showDirectoryPicker({ mode: 'readwrite', id: 'leka-meet-output' }));
+  } catch (err) {
+    if (err?.name !== FOLDER_IN_TAB) throw err;
+    await openFolderTab(false);
+    throw feedbackError('Choose the folder in the new tab', ['Your browser can’t open the folder picker in the side panel.', 'Press “Choose folder” in the tab that just opened.'], err.message);
   }
+  await idbPut('saveDir', dir);
+  try { await navigator.storage.persist(); } catch { /* ignore */ }
+  showFolder(dir);
+  announce('Folder chosen.');
+  return dir;
 }
 
 // Marks a folder as this session's, so the helper only ever opens/trashes our own folders.
 async function writeMarker(sub, session) {
-  try { await writeTextFile(sub, '.leka-meet.json', JSON.stringify({ app: 'Leka_Meet', sessionId: session?.id || null, title: session?.title || session?.meetingCode || null })); }
+  try { await writeTextFile(sub, '.leka-meet.json', JSON.stringify({ app: DATA_APP_ID, sessionId: session?.id || null, title: session?.title || session?.meetingCode || null })); }
   catch (err) { console.warn('marker', err); }
 }
 
@@ -915,7 +1093,7 @@ async function writeSessionOutputs(session, requestPermission, withRecording, ou
     return false;
   }
 
-  const subName = streamedFolders.get(session.id)?.folder || session.savedFolder || folderNameFor(session); // same folder as the streamed recording
+  const subName = session.savedFolder || streamedFolders.get(session.id)?.folder || folderNameFor(session); // same folder as the streamed recording
   const sub = await dir.getDirectoryHandle(subName, { create: withRecording });
   await writeMarker(sub, session);
 
@@ -929,6 +1107,7 @@ async function writeSessionOutputs(session, requestPermission, withRecording, ou
     await writeTextFile(sub, 'cleaned.txt', session.cleaned.segments.map((x) => `${x.speaker}: ${x.text}`).join('\n'));
   } else if (session.cleaned?.raw) { await writeTextFile(sub, 'cleaned.txt', session.cleaned.raw); }
   if (session.summary) await writeTextFile(sub, 'summary.md', session.summary);
+  if (session.chat?.length) await writeTextFile(sub, 'chat.txt', (await send(MSG.EXPORT_SESSION, { id: session.id, format: 'chat' })).text);
   // recording
   // recording: skip if it was streamed (the audio file is already there); otherwise only
   // this session's recording, never an older meeting's (it can arrive a moment late)
@@ -949,11 +1128,8 @@ async function writeSessionOutputs(session, requestPermission, withRecording, ou
   return { folder: subName, missingRecording };
 }
 
-function folderNameFor(session) {
-  const meeting = safeName(session?.title || session?.meetingCode || 'meeting');
-  // + a short id: rejoining the same meeting the same day gets its own folder
-  return `${meeting}-${(session?.startedAt || '').slice(0, 10) || 'undated'}-${(session?.id || '').slice(0, 8) || 'x'}`;
-}
+// e.g. meet_weekly_sync_20261208.165900 (lib/naming.js); the start second keeps rejoins apart
+const folderNameFor = (session) => meetingFolderName(session);
 // This session's recording from IndexedDB, never another meeting's (it can land a moment after stop).
 async function recordingFor(session) {
   if (session.source !== SOURCE.TAB_AUDIO) return null;
@@ -1026,8 +1202,10 @@ function applyState(s) {
   if (s.settings) {
     els.autoSave.checked = s.settings.autoSave === true;
     els.autoSummarize.checked = s.settings.autoSummarize !== false;
+    renderChatSettings(s.settings);
     renderTemplatePicker(s.settings);
   }
+  if (s.settings || s.hasKey) savedModels.render(state.settings, state.hasKey);
   if ('session' in s) onSessionTransition(prevSession, state.session);
   if (lastSess) renderLastSession(lastSess); // hide it while another meeting records; settings change its lines
   views?.render(); // ready / recording / stopped, setup chips
@@ -1054,6 +1232,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg?.type === MSG.AUDIO_LEVELS) { renderLevels(msg); return false; }
+  if (msg?.type === 'mt:folder-ready') { // chosen or allowed in permission/folder.html
+    getSavedDir().then((dir) => { if (dir) { showFolder(dir); announce('Folder ready.'); refreshLastSession(); } });
+    return false;
+  }
   if (msg?.type === MSG.SESSIONS_CHANGED) { if (msg.id && msg.id === lastSessionId) refreshLastSession(); else if (msg.id) checkEarlierSession(msg.id); scheduleRecent(); return false; }
 
   return false;
@@ -1139,9 +1321,10 @@ function resetLevels() {
 }
 
 // ---------- first-run setup (sidepanel/setup.js) ----------
+let providerSnapshot = ''; // the provider form as setup step 2 showed it
 var setup = createSetup({ getState: () => state, send, MSG, act, steps: [
   {
-    title: 'How should Leka_Meet listen?', lead: 'You can change this any time in Settings.', choices: true,
+    title: `How should ${APP_NAME} listen?`, lead: 'You can change this any time in Settings.', choices: true,
     onEnter: () => { const v = state.settings?.source || SOURCE.MEET_CAPTIONS; for (const r of document.querySelectorAll('input[name="setup-source"]')) r.checked = r.value === v; },
     onNext: async () => {
       const v = document.querySelector('input[name="setup-source"]:checked')?.value || SOURCE.MEET_CAPTIONS;
@@ -1153,10 +1336,9 @@ var setup = createSetup({ getState: () => state, send, MSG, act, steps: [
   {
     title: 'Pick the AI that writes your summaries', move: 'provider-form',
     lead: 'Choose a service and paste its key. No key yet? Press Next: you still get transcripts.',
+    onEnter: () => { providerSnapshot = formSnapshot(els.providerForm); },
     // saves only what changed; must run straight from the click (site access is asked first)
-    onNext: () => saveProviderForm(els.providerForm, !!els.apiKey.value.trim() || !!els.sttApiKey?.value.trim()
-      || els.sttProvider.value !== (state.settings?.sttProvider || '')
-      || (CLI.has(els.provider.value) && els.cliModel.value.trim() !== (state.settings?.providers?.[els.provider.value]?.model || ''))
+    onNext: () => saveProviderForm(els.providerForm, formSnapshot(els.providerForm) !== providerSnapshot
       || els.provider.value !== (state.settings?.provider || els.provider.value)),
   },
   {

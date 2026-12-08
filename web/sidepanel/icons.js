@@ -1,4 +1,4 @@
-// Leka_Meet's icon set: simple outline icons drawn for this extension (24×24 grid,
+// The extension's icon set: simple outline icons drawn for it (24×24 grid,
 // 2px round strokes, colour from the text). Bundled, nothing loaded from the network.
 // Mark a button with data-icon="name" and call applyIcons(); its text stays the label.
 const SHAPES = {
@@ -21,6 +21,12 @@ const SHAPES = {
   back: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   open: '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v4.5A1.5 1.5 0 0 1 17.5 20h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H10"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5"/><path d="M16 7l2.5 2.5"/>',
+  edit: '<path d="M4 20h4l10.5-10.5-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8"/><path d="M17 14a5 5 0 0 1 3.5 5"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  list: '<path d="M4 6.5h11"/><path d="M4 12h7"/><path d="M4 17.5h5"/><circle cx="16" cy="15" r="3.2"/><path d="M18.4 17.4L21 20"/>',
+  upload: '<path d="M12 16V5"/><path d="M7 9.5l5-5 5 5"/><path d="M5 20h14"/>',
+  'eye-off': '<path d="M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4"/><path d="M6.6 6.9C3.9 8.7 2.5 12 2.5 12S6 18.5 12 18.5c1.9 0 3.5-.6 4.9-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3.5 3.5l17 17"/>',
 };
 
 export const ICON_NAMES = Object.freeze(Object.keys(SHAPES));
@@ -60,5 +66,25 @@ export function applyIcons(root = document) {
     if (have?.dataset.iconName === name) continue;
     have?.remove();
     if (SHAPES[name]) el.prepend(icon(name));
+  }
+}
+
+// Show/hide buttons for secret fields: <button data-reveal="input-id" data-label="API key">.
+// An eye icon (eye-off while the text shows); the name says which field it uncovers.
+export function wireReveal(root = document) {
+  for (const btn of root.querySelectorAll('button[data-reveal]')) {
+    const input = document.getElementById(btn.dataset.reveal);
+    if (!input || btn.dataset.wired) continue;
+    btn.dataset.wired = '1';
+    const label = btn.dataset.label || 'password';
+    const render = () => {
+      const shown = input.type === 'text';
+      btn.replaceChildren(icon(shown ? 'eye-off' : 'eye'));
+      btn.setAttribute('aria-pressed', String(shown));
+      btn.setAttribute('aria-label', `${shown ? 'Hide' : 'Show'} ${label}`);
+      btn.title = `${shown ? 'Hide' : 'Show'} ${label}`;
+    };
+    btn.addEventListener('click', () => { input.type = input.type === 'password' ? 'text' : 'password'; render(); });
+    render();
   }
 }

@@ -8,6 +8,7 @@
 //     the top of the page.
 // Motion rules for this UI live in sidepanel/MOTION.md. Browser-API free, so the
 // Chrome (web/) and Firefox (web-firefox/) panels share this file verbatim.
+import { APP_NAME } from '../lib/brand.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Motion is a nicety: no Web Animations API (or reduced motion) → no animation, same result.
@@ -19,13 +20,13 @@ const ERROR_MS = 1200;
 // Raw error text → what happened + what to do. First match wins.
 const RULES = [
   [/not been invoked|activeTab|cannot capture a tab|chrome pages cannot be captured|getMediaStreamId/i,
-    "Can't capture the Meet tab", ['Reload the Meet tab, then press Start.', 'Still failing? Click the Leka_Meet toolbar icon on the Meet tab, then Start.']],
+    "Can't capture the Meet tab", ['Reload the Meet tab, then press Start.', `Still failing? Click the ${APP_NAME} toolbar icon on the Meet tab, then Start.`]],
   [/active stream/i, 'This tab is already being recorded', ['Press Stop, then Start again.']],
   [/reload the Meet tab|Receiving end does not exist|Could not establish connection/i, 'Reload the Meet tab', ['Reload the Meet tab (the extension was added after it opened), then press Start.']],
   [/NotFoundError|Requested device not found|OverconstrainedError|Could not start audio source/i,
     'Microphone not found', ['Set Microphone to “Same as Google Meet”, then press Start.']],
   [/mic(rophone)? (permission|getUserMedia)|NotAllowedError|Permission denied|Permission dismissed/i,
-    'Microphone is blocked', ['Allow the microphone for Leka_Meet, then press Start.', 'Or untick “Record my microphone too”.']],
+    'Microphone is blocked', [`Allow the microphone for ${APP_NAME}, then press Start.`, 'Or untick “Record my microphone too”.']],
   [/Open a Google Meet tab/i, 'No Google Meet tab', ['Open your meeting in this window, then press Start.']],
   [/No API key/i, 'API key missing', ['Add your key under AI provider or Speech-to-text, then Save.']],
   [/\b40[13]\b|invalid.?api.?key|unauthori[sz]ed|incorrect api key/i, 'API key rejected', ['Paste the key again, then Save.']],
@@ -35,7 +36,14 @@ const RULES = [
     "This provider can't transcribe audio", ['Under Speech-to-text, pick Groq (or another provider), then Save.']],
   [/Failed to fetch|NetworkError|net::ERR_|Load failed/i, "Can't reach the provider", ['Check your connection and the base URL.', 'Press Save once to allow access to it.']],
   [/not (been )?granted/i, 'Access not allowed', ['Press Save again and choose Allow.']],
-  [/native messaging host|native host|nativeMessaging/i, 'Local CLI helper not installed', ['Run native-host/install.sh, then restart the browser.']],
+  // Chrome: the helper's manifest exists but doesn't list this copy's ID (a copy loaded
+  // with "Load unpacked" gets a new ID on each computer)
+  [/native messaging host is forbidden/i, `The helper doesn't allow this copy of ${APP_NAME}`,
+    ['Under AI provider, open Set up the helper and run its command. It adds this copy’s ID.', 'Quit the browser completely and open it again.']],
+  [/Native host has exited|Failed to start native messaging host|communicating with the native messaging host/i, "The helper didn't start",
+    ['Check that Node.js 18 or newer is installed.', 'Run the command under Set up the helper again, then reopen the browser.']],
+  [/native messaging host|native host|nativeMessaging|native application/i, 'Local CLI helper not installed',
+    ['Under AI provider, open Set up the helper and follow its steps.', 'Quit the browser completely and open it again.']],
   [/offscreen|audio pipeline/i, "The recorder didn't start", ['Reload the extension, then press Start again.']],
   [/No recording/i, 'No recording yet', ['Record with “Microphone + tab audio”, then try again.']],
   [/No active session|Nothing to summarize/i, 'Nothing to work on yet', ['Start a recording first.']],

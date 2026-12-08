@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Summary templates · Leka_Meet</title>
+  <title data-app-text="Summary templates · {app}">Summary templates · Ai Leka</title>
   <link rel="stylesheet" href="../sidepanel/sidepanel.css">
   <link rel="stylesheet" href="../history/history.css">
   <link rel="stylesheet" href="templates.css">
   <script type="module" src="templates.js"></script>
 </head>
 <body>
-  <header class="brand"><img class="brand-icon" src="../icons/icon-32.png" width="30" height="30" alt="">Leka_Meet</header>
+  <header class="brand"><img class="brand-icon" src="../icons/icon-32.png" width="30" height="30" alt=""><span data-app-name>Ai Leka</span>
+    <button type="button" id="leave-list" data-icon="back" class="secondary small leave leave-list">Back</button></header>
   <div id="errors" class="errors"></div>
   <div class="layout">
     <aside>
@@ -18,9 +19,16 @@
       <p class="intro">A template sets what a meeting's summary contains. The default one is used when a meeting ends; pick another for any meeting under Past sessions.</p>
       <nav aria-label="Summary templates" id="templates"></nav>
       <button type="button" id="new" data-icon="plus" class="secondary small new">New template</button>
+      <div class="list-tools backup" role="group" aria-label="Back up your templates">
+        <button type="button" id="import" data-icon="upload" class="secondary small" title="Add templates from a file you exported">Import</button>
+        <button type="button" id="export" data-icon="download" class="secondary small" title="Save your templates to a file">Export</button>
+      </div>
+      <p class="hint backup-hint">Export keeps your templates in a file, so they survive reinstalling <span data-app-name>Ai Leka</span> or moving to another computer.</p>
+      <input hidden type="file" id="import-file" accept=".json,application/json" aria-label="Choose a templates file">
     </aside>
     <main>
       <button type="button" class="secondary small back" id="back">← Templates</button>
+      <button type="button" id="leave" data-icon="back" class="secondary small leave leave-detail">Back</button>
       <article id="view" hidden>
         <header class="meeting">
           <p id="kind"></p><h2 id="name" tabindex="-1"></h2>
