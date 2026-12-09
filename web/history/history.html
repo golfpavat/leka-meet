@@ -35,7 +35,7 @@
         <p role="status" id="post"></p>
         <div class="actions" aria-label="Session actions" role="group">
           <button type="button" id="combined" data-icon="summary">Transcribe + summarize</button>
-          <button type="button" id="load" data-icon="folder">Load recording…</button>
+          <button type="button" id="load" data-icon="folder">Add recording</button>
           <button type="button" id="transcribe" class="secondary">Transcribe recording</button>
           <button type="button" id="clean" data-icon="clean" class="secondary">Clean speakers</button>
         </div>
@@ -83,14 +83,20 @@
             <label for="term-to">Right text</label><input id="term-to" autocomplete="off" maxlength="300" placeholder="Leave empty to keep it and only add a note">
             <label for="term-note">Note <span class="optional">(optional)</span></label><input id="term-note" autocomplete="off" maxlength="300" placeholder="e.g. our product’s name">
           </div>
-          <label class="term-case"><input type="checkbox" id="term-case"> Match upper and lower case</label>
+          <label class="term-case"><input type="checkbox" role="switch" id="term-case"> Match upper and lower case</label>
           <p id="term-count" class="hint" role="status" aria-live="polite"></p>
           <div class="actions"><button type="submit" id="save-term" data-icon="check" class="small">Fix everywhere</button><button type="button" id="cancel-term" class="secondary small">Cancel</button></div>
         </form>
         <details id="fixes" class="fixes" hidden><summary id="fixes-summary">Your fixes</summary><ul id="fixes-list"></ul></details>
         <section id="content" aria-label="Summary"></section>
         <button type="button" id="fix-selection" class="fix-selection small" data-icon="clean" hidden>Fix this</button>
-        <button id="copy" data-icon="copy" type="button" class="secondary small">Copy summary</button>
+        <div class="copy-menu">
+          <button id="copy" data-icon="copy" type="button" class="secondary small">Copy summary</button>
+          <div class="copy-popup" id="copy-menu" role="menu" aria-label="Copy summary as" hidden>
+            <button type="button" id="copy-md" role="menuitem" data-icon="copy">Markdown</button>
+            <button type="button" id="copy-chat" role="menuitem" data-icon="copy">Google Chat</button>
+          </div>
+        </div>
         <footer>
           <div id="saved" hidden>
             <h3>Saved files</h3>

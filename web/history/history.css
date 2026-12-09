@@ -16,7 +16,7 @@ h1 { font-size: 1.45rem; letter-spacing: -.04em; }
 .search span::after { content: ''; position: absolute; width: 6px; height: 1.5px; background: var(--muted); top: 10px; left: 9px; transform: rotate(45deg); }
 input[type=search] { width: 100%; height: 42px; padding: 8px 12px 8px 38px; border-radius: 8px; border: 1px solid var(--border-soft); color: var(--fg); background: var(--bg); }
 #sessions { display: grid; gap: 5px; }
-.session-row { position: relative; display: grid; gap: 4px; padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; overflow-wrap: anywhere; }
+.session-row { position: relative; display: grid; gap: 4px; padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; overflow-wrap: anywhere; cursor: pointer; }
 .session-row:has([aria-current=true]) { border-color: color-mix(in srgb, var(--accent) 42%, transparent); background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
 .session-row:hover { border-color: var(--border); }
 .session-heading { display: flex; align-items: center; gap: 6px; }
@@ -40,6 +40,14 @@ article { max-width: 850px; margin-inline: auto; overflow-wrap: anywhere; }
 #post:empty { margin: 18px 0; }
 .actions, .views { display: flex; flex-wrap: wrap; gap: 7px; }
 .actions button, .views button { min-height: 36px; font-size: .85rem; padding: 6px 11px; }
+/* Copy summary: one button opens a small format menu in the Summary view. */
+.copy-menu { position: relative; display: inline-flex; }
+.copy-menu .caret { display: none; margin-inline-start: .3rem; font-size: .75em; opacity: .75; }
+.copy-menu .has-menu .caret { display: inline; }
+.copy-popup { position: absolute; z-index: 20; inset-block-start: calc(100% + 6px); inset-inline-start: 0; min-width: 190px; padding: 6px; display: grid; gap: 4px; background: var(--card); border: 1px solid var(--border-soft); border-radius: var(--radius-m); box-shadow: 0 8px 24px rgb(0 0 0 / 18%); }
+.copy-popup[hidden] { display: none; }
+.copy-popup button { width: 100%; justify-content: flex-start; background: transparent; color: var(--fg); border-color: transparent; text-align: start; }
+.copy-popup button:hover, .copy-popup button:focus-visible { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--border-soft); }
 .views { gap: 0; border-bottom: 1px solid var(--border-soft); margin-top: 30px; }
 .views button { background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 9px 12px; }
 .views button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }

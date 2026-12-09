@@ -1,6 +1,10 @@
 # Leka_Meet
 
-A Manifest V3 Chrome extension that **transcribes Google Meet with speaker differentiation**, bringing **your own** AI (BYOK) — or a **local CLI** — for cleanup, speaker reconciliation, and notes.
+Microsoft Teams web meetings are supported on `https://teams.cloud.microsoft/` and `https://teams.microsoft.com/v2/`. Open the extension from the call tab and press **Start transcribing**. If captions are off, choose **More → Language and speech → Show live captions** in Teams. Speaker names come from the live captions. The optional chat capture is specific to Google Meet.
+
+You can press **Start transcribing** during a Google Meet or Teams call. The extension attaches to the open tab, saves caption rows still on the page and follows new speech. In Teams, open **Transcript** to fill gaps from the meeting history. Ai Leka matches history against live speech and keeps the speaker names. If Teams closes captions when you return from picture-in-picture, keep the same Ai Leka session running and open **Show transcript** if needed. Recovery requires a transcript available to you in Teams.
+
+A Manifest V3 Chrome extension that **transcribes Google Meet and Microsoft Teams with speaker differentiation**, bringing **your own** AI (BYOK) — or a **local CLI** — for cleanup, speaker reconciliation, and notes.
 
 No build step. No bundled frameworks. No telemetry. Everything runs locally; audio/text leaves your machine only toward **your** chosen endpoint.
 
@@ -9,7 +13,7 @@ No build step. No bundled frameworks. No telemetry. Everything runs locally; aud
 ## Features
 
 - **Speaker differentiation.** Two transcript sources:
-  1. **Google Meet captions** (default): scrape Meet's live captions, which include **speaker names**. No API key, fully local. The extension can auto-turn-on captions.
+  1. **Live captions** (default): read the meeting’s live captions, which include **speaker names**. No API key, fully local. The extension can auto-turn-on captions.
   2. **Tab audio + speech-to-text** (optional): capture the meeting tab's audio in an offscreen document, chunk it into 16 kHz WAV, and transcribe with an STT provider, then attribute speakers.
 - **BYOK AI provider** (one select; keys stored only on your device, only sent to your chosen endpoint):
   - **OpenAI-compatible** (OpenAI, OpenRouter, LiteLLM, Ollama, vLLM, LM Studio, …): `baseURL + /chat/completions`, `/audio/transcriptions`.
@@ -50,7 +54,7 @@ No build step. No bundled frameworks. No telemetry. Everything runs locally; aud
 ## Install (unpacked, development)
 
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select the app root `Leka_Meet/` folder.
-2. Open a **Google Meet** tab; click the extension icon → side panel opens.
+2. Open a **Google Meet or Microsoft Teams** tab; click the extension icon → side panel opens.
 3. **AI provider** section → pick provider → enter key (BYOK) or set up local CLI (`native-host/README.md`) → **Save**.
    - Chrome will ask for permission to reach your chosen endpoint origin (optional host permission).
 4. Pick **Transcript source** → **Start transcribing**.
@@ -96,10 +100,11 @@ sidepanel/                    accessible side panel (no inline JS; textContent o
 | `offscreen` | tab-audio capture + PCM in a hidden doc |
 | `tabCapture` | capture meeting-tab audio |
 | `unlimitedStorage` | avoid 10MB `chrome.storage.local` overflow from transcript + full-session WAV. |
-| `tabs` | find the active Meet tab; read its title/URL (meeting code) |
+| `scripting` | attach the caption reader when Start is pressed in an already-open meeting |
+| `tabs` | find the active meeting tab; read its title/URL (meeting code) |
 | `nativeMessaging` | talk to local native host for CLI provider |
 | `alarms` | keep worker warm during long meetings |
-| `host_permissions: https://meet.google.com/*` | content script + caption scraping on Meet |
+| `host_permissions for Google Meet and Teams` | content scripts and live captions on supported meeting pages |
 | `optional_host_permissions: https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`, `http://[::1]/*` | reach **your** chosen BYOK endpoint / local LLM, granted at runtime |
 
 No `downloads` permission (downloads via object-URL `<a download>`). No `<all_urls>`. No cookies. No `webRequest`. No remote code. CSP `script-src 'self'; object-src 'none'`. **No `innerHTML` on untrusted content; no `eval`.**

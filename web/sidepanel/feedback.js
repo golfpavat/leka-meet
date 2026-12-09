@@ -19,15 +19,16 @@ const ERROR_MS = 1200;
 
 // Raw error text → what happened + what to do. First match wins.
 const RULES = [
+  [/^Could not attach to this meeting/i, 'Couldn’t connect to the meeting', ['Allow this extension access to the meeting site, then press Start again in the call tab.']],
   [/not been invoked|activeTab|cannot capture a tab|chrome pages cannot be captured|getMediaStreamId/i,
-    "Can't capture the Meet tab", ['Reload the Meet tab, then press Start.', `Still failing? Click the ${APP_NAME} toolbar icon on the Meet tab, then Start.`]],
+    "Can't capture the meeting tab", ['Reload the meeting tab, then press Start.', `Still failing? Click the ${APP_NAME} toolbar icon on the meeting tab, then Start.`]],
   [/active stream/i, 'This tab is already being recorded', ['Press Stop, then Start again.']],
-  [/reload the Meet tab|Receiving end does not exist|Could not establish connection/i, 'Reload the Meet tab', ['Reload the Meet tab (the extension was added after it opened), then press Start.']],
+  [/reload the meeting tab|Receiving end does not exist|Could not establish connection/i, 'Reload the meeting tab', ['Reload the meeting tab (the extension was added after it opened), then press Start.']],
   [/NotFoundError|Requested device not found|OverconstrainedError|Could not start audio source/i,
-    'Microphone not found', ['Set Microphone to “Same as Google Meet”, then press Start.']],
+    'Microphone not found', ['Set Microphone to “Same as meeting”, then press Start.']],
   [/mic(rophone)? (permission|getUserMedia)|NotAllowedError|Permission denied|Permission dismissed/i,
     'Microphone is blocked', [`Allow the microphone for ${APP_NAME}, then press Start.`, 'Or untick “Record my microphone too”.']],
-  [/Open a Google Meet tab/i, 'No Google Meet tab', ['Open your meeting in this window, then press Start.']],
+  [/Open a Google Meet or Teams tab/i, 'No meeting tab', ['Open your meeting in this window, then press Start.']],
   [/No API key/i, 'API key missing', ['Add your key under AI provider or Speech-to-text, then Save.']],
   [/\b40[13]\b|invalid.?api.?key|unauthori[sz]ed|incorrect api key/i, 'API key rejected', ['Paste the key again, then Save.']],
   [/\b429\b|rate limit/i, 'Rate limit reached', ['Wait a minute. Recording continues and retries.']],

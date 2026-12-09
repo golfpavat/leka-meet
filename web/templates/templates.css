@@ -1,8 +1,27 @@
 /* Summary templates page: built on the Past sessions layout (history.css). */
 .intro { color: var(--muted); font-size: .9rem; margin: 10px 0 18px; }
-#templates .group { font-size: .78rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 18px 12px 6px; }
+#templates { display: grid; gap: var(--space-2); }
+#templates .group { font-size: .78rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 12px 12px 0; }
 #templates .group:first-child { margin-top: 0; }
 .badge.default { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+/* Template list: bordered cards, not filled buttons; the current one gets a quiet accent edge. */
+#templates .session {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+  font-weight: inherit;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+}
+#templates .session small { color: var(--muted); font-weight: 400; }
+#templates .session:hover { border-color: var(--border); }
+#templates .session[aria-current="true"] { background: var(--card); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .new { margin-top: 16px; }
 #description { color: var(--muted); margin-bottom: 20px; }
 

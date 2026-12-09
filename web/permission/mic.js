@@ -3,6 +3,9 @@
 // Granting here grants it for the whole extension origin, including the
 // offscreen recorder.
 import { APP_NAME } from '../lib/brand.js';
+import { applyStoredTheme } from '../sidepanel/theme.js';
+
+applyStoredTheme();
 
 const btn = document.getElementById('allow');
 const result = document.getElementById('result');

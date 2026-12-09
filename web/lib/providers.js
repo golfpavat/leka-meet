@@ -129,10 +129,10 @@ export async function transcribeAudioWav({ provider, cfg = {}, apiKey = '', wavB
   const d = defaultsFor(provider, cfg);
 
   if (CLI_PROVIDERS.includes(provider)) {
-    throw new Error('Local CLI providers are LLM-only and cannot transcribe audio. Use Google Meet captions, or an STT-capable provider.');
+    throw new Error('Local CLI providers are LLM-only and cannot transcribe audio. Use live captions, or an STT-capable provider.');
   }
   if (provider === PROVIDER.ANTHROPIC) {
-    throw new Error('The Claude API has no audio transcription endpoint. Use Google Meet captions, or an STT-capable provider.');
+    throw new Error('The Claude API has no audio transcription endpoint. Use live captions, or an STT-capable provider.');
   }
   if (!apiKey && provider !== PROVIDER.OPENAI_COMPATIBLE) throw new Error(`No API key set for ${d.label || provider}.`);
 

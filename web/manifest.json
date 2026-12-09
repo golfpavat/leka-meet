@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Ai Leka",
-  "version": "0.2.19",
-  "description": "Transcribe Google Meet with speaker names. Get summaries using your own AI key or a local AI command-line tool.",
+  "version": "0.2.24",
+  "description": "Transcribe Google Meet and Microsoft Teams with speaker names. Get summaries using your own AI key or a local AI tool.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -26,6 +26,7 @@
   },
   "permissions": [
     "storage",
+    "scripting",
     "sidePanel",
     "offscreen",
     "tabCapture",
@@ -35,7 +36,9 @@
     "unlimitedStorage"
   ],
   "host_permissions": [
-    "https://meet.google.com/*"
+    "https://meet.google.com/*",
+    "https://teams.cloud.microsoft/*",
+    "https://teams.microsoft.com/v2/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -44,12 +47,23 @@
     "http://[::1]/*"
   ],
   "web_accessible_resources": [
-    { "resources": ["content/page-pcm-worklet.js"], "matches": ["https://meet.google.com/*"] }
+    {
+      "resources": [
+        "content/page-pcm-worklet.js"
+      ],
+      "matches": [
+        "https://meet.google.com/*",
+        "https://teams.cloud.microsoft/*",
+        "https://teams.microsoft.com/*"
+      ]
+    }
   ],
   "content_scripts": [
     {
       "matches": [
-        "https://meet.google.com/*"
+        "https://meet.google.com/*",
+        "https://teams.cloud.microsoft/*",
+        "https://teams.microsoft.com/v2/*"
       ],
       "js": [
         "content/meet-mic-hook.js"
@@ -66,6 +80,17 @@
         "content/meet-chat.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://teams.cloud.microsoft/*",
+        "https://teams.microsoft.com/v2/*"
+      ],
+      "js": [
+        "content/teams-captions.js",
+        "content/meet-captions.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "content_security_policy": {
@@ -76,7 +101,7 @@
       "suggested_key": {
         "default": "Alt+Shift+R"
       },
-      "description": "Start or stop recording the current Google Meet tab"
+      "description": "Start or stop recording the current meeting tab"
     }
   }
 }

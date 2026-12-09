@@ -63,12 +63,18 @@
   }
   // ...and every stream Meet routes into Web Audio (in case it plays audio that way)
   const graphStreams = new Set();
-  const BaseCtx = window.BaseAudioContext || window.AudioContext;
-  const origMSS = BaseCtx?.prototype?.createMediaStreamSource;
+  const ctxProto = window.AudioContext?.prototype;
+  const origMSS = ctxProto?.createMediaStreamSource;
   if (origMSS) {
-    BaseCtx.prototype.createMediaStreamSource = function createMediaStreamSource(stream) {
-      try { if (isStream(stream)) graphStreams.add(stream); } catch { /* never break Meet */ }
-      return origMSS.call(this, stream);
+    ctxProto.createMediaStreamSource = function createMediaStreamSource(stream) {
+      const source = Reflect.apply(origMSS, this, arguments);
+      try {
+        if (this !== cap?.ctx && isStream(stream)) {
+          graphStreams.add(stream);
+          if (cap) for (const t of stream.getAudioTracks()) if (isRemoteAudio(t)) attach(t);
+        }
+      } catch { /* never break Meet */ }
+      return source;
     };
   }
   document.documentElement.dataset.lekaHook = '1'; // lets the content script know we're here
@@ -77,12 +83,16 @@
   const POST_SAMPLES = 4000; // 0.25 s per message
   // a microphone (ours or any other) carries a device group id; tracks received over WebRTC don't
   const isDevice = (t) => { try { return !!t.getSettings?.().groupId; } catch { return false; } };
+  const isRemoteAudio = (t) => t?.kind === 'audio' && t.readyState === 'live' && !localTracks.has(t) && !isDevice(t);
   // Every live remote audio track: from Meet's peer connections and from whatever
   // media elements are playing streams (the audio Meet plays), minus our own mic.
   function liveRemoteAudio() {
     const out = new Set();
-    const add = (t) => { if (t?.kind === 'audio' && t.readyState === 'live' && !localTracks.has(t) && !isDevice(t)) out.add(t); };
-    for (const pc of pcs) { try { for (const r of pc.getReceivers()) add(r.track); } catch { /* closed */ } }
+    const add = (t) => { if (isRemoteAudio(t)) out.add(t); };
+    for (const pc of pcs) {
+      if (pc.signalingState === 'closed') { pcs.delete(pc); continue; }
+      try { for (const r of pc.getReceivers()) add(r.track); } catch { /* closed */ }
+    }
     const els = new Set(players);
     try { for (const el of document.querySelectorAll('audio,video')) els.add(el); } catch { /* ignore */ }
     for (const st of [...graphStreams]) {
@@ -104,12 +114,16 @@
     const src = cap.ctx.createMediaStreamSource(ms);
     src.connect(cap.mix);
     // Chromium only feeds remote WebRTC audio into Web Audio while a media element consumes it
-    const el = new Audio(); el.muted = true; el.srcObject = ms; el.play().catch(() => {});
-    cap.sources.set(track, { src, el });
-    track.addEventListener('ended', () => detach(track), { once: true });
+    const el = new Audio(); el.muted = true;
+    if (srcDesc?.set) srcDesc.set.call(el, ms); else el.srcObject = ms; // recorder playback is not a player supplied by Meet
+    el.play().catch(() => {});
+    const ended = () => detach(track);
+    cap.sources.set(track, { src, el, ended });
+    track.addEventListener('ended', ended, { once: true });
   }
   function detach(track) {
     const s = cap?.sources.get(track); if (!s) return;
+    track.removeEventListener('ended', s.ended);
     try { s.src.disconnect(); } catch { /* ignore */ }
     s.el.srcObject = null; cap.sources.delete(track);
   }
@@ -121,6 +135,7 @@
     const u8 = new Uint8Array(i16.buffer); let bin = '';
     for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
     post({ __lekaMeet: 'pcm', pcm16Base64: btoa(bin) });
+    cap.posted++;
   }
   // mono Float32 at the context rate -> 16 kHz int16, posted every POST_SAMPLES
   function consume(c, x) {
@@ -162,7 +177,7 @@
     if (cap) return;
     const ctx = new AudioContext();
     const mix = ctx.createGain();
-    cap = { ctx, mix, node: null, kind: '', sources: new Map(), out: [], outLen: 0, pos: 0 };
+    cap = { ctx, mix, node: null, kind: '', sources: new Map(), out: [], outLen: 0, pos: 0, posted: 0, status: '', ticks: 0 };
     attachProcessor(cap, workletUrl).then(() => { document.documentElement.dataset.lekaPcm = cap?.kind || ''; });
     ctx.resume().catch(() => {});
     // Meet adds and swaps audio streams as people join and speak; keep the mix current
@@ -171,6 +186,12 @@
       if (cap.ctx.state === 'suspended') cap.ctx.resume().catch(() => {});
       for (const t of liveRemoteAudio()) attach(t);
       for (const t of [...cap.sources.keys()]) if (t.readyState !== 'live') detach(t);
+      // what the hook can see of the meeting's audio; the content script passes it on, so the
+      // panel can tell a quiet meeting from audio the hook never found
+      const seen = { attached: cap.sources.size, pcs: pcs.size, players: players.size, graph: graphStreams.size, ctx: cap.ctx.state, kind: cap.kind };
+      const key = JSON.stringify(seen);
+      if (key !== cap.status || cap.ticks % 15 === 0) document.documentElement.dataset.lekaAudio = JSON.stringify({ ...seen, posted: cap.posted });
+      cap.status = key; cap.ticks++;
     };
     cap.timer = setInterval(sync, 1000);
     sync();
@@ -182,11 +203,15 @@
     for (const t of [...cap.sources.keys()]) detach(t);
     try { cap.node?.disconnect(); cap.ctx.close(); } catch { /* ignore */ }
     cap = null;
+    delete document.documentElement.dataset.lekaAudio;
   }
   window.addEventListener('message', (e) => {
     if (e.source !== window || e.data?.__lekaMeet !== 'cmd') return;
     const url = typeof e.data.workletUrl === 'string' && /^chrome-extension:\/\//.test(e.data.workletUrl) ? e.data.workletUrl : '';
     if (e.data.cmd === 'capture-start') startPageCapture(url);
-    else if (e.data.cmd === 'capture-stop') stopPageCapture();
+    else if (e.data.cmd === 'capture-stop') {
+      stopPageCapture();
+      if (e.data.stopId) post({ __lekaMeet: 'stopped', stopId: e.data.stopId });
+    }
   });
 })();

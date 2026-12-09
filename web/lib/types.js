@@ -63,6 +63,7 @@ export const MSG = Object.freeze({
   RECORDING_READY: 'mt:recording-ready',
   MIC_SELECTED: 'mt:mic-selected',
   SET_MIC_STATE: 'mt:set-mic-state', // service worker -> offscreen: follow Meet's mic / mute
+  PAGE_AUDIO_STATUS: 'mt:page-audio-status', // Meet tab -> service worker: what the page hook can see of the meeting's audio { sessionId, status }
   TRANSCRIBE_RECORDING: 'mt:transcribe-recording',
   GET_MIC_DEVICES: 'mt:get-mic-devices',
   CAPTURE_ERROR: 'mt:capture-error',

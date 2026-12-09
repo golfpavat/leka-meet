@@ -12,7 +12,7 @@ import { createSetup, saveProviderForm, formSnapshot } from './setup.js';
 import { attachModelPicker } from './model-picker.js';
 import { attachSavedModels } from './saved-models.js';
 import { attachHelperSetup } from './helper-setup.js';
-import { applyTheme } from './theme.js';
+import { bindPanelTheme } from './theme.js';
 import { APP_NAME, DATA_APP_ID } from '../lib/brand.js';
 import { fillLanguageSelect } from '../lib/languages.js';
 import { meetingFolderName } from '../lib/naming.js';
@@ -43,7 +43,7 @@ const els = {
   streamToDisk: $('stream-to-disk'),
   openHistory: $('open-history'), lastSession: $('last-session'), lastSessionText: $('last-session-text'), openLastSession: $('open-last-session'),
   autoSummarize: $('auto-summarize'), captureChat: $('capture-chat'), chatSweep: $('chat-sweep'),
-  theme: $('theme'), profileName: $('profile-name'),
+  profileName: $('profile-name'),
 };
 // ---- streaming-to-disk (recordings via File System Access; serialized) ----
 let streamWriter = null;
@@ -53,10 +53,30 @@ const streamedFolders = new Map(); // session id → committed folder and audio 
 let state = { session: null, settings: { ...DEFAULT_SETTINGS }, hasKey: {} };
 let currentProvider = PROVIDER.OPENAI_COMPATIBLE;
 let captionsOn = false;
+let historyOpen = false;
+let readyTarget = null;
+
+function captionTabId() {
+  return state.session?.status === 'recording' ? state.session.tabId : readyTarget?.tabId;
+}
+
+async function refreshCaptionStatus() {
+  const tabId = captionTabId();
+  if (tabId == null) { renderCaptionsStatus(false); return; }
+  const reply = await chrome.tabs.sendMessage(tabId, { type: 'mt:captions-state' }).catch(() => null);
+  if (captionTabId() === tabId) renderCaptionsStatus(reply?.regionFound, reply?.historyOpen);
+}
+
+function onTargetChange(target) {
+  readyTarget = target;
+  if (state.session?.status !== 'recording') refreshCaptionStatus();
+}
 let shownSessionError = null; // last session error shown as a card (don't repeat it)
 let shownSttError = null;
 
 // ---------- messaging ----------
+
+const renderTheme = bindPanelTheme(theme => send(MSG.SET_SETTINGS, { patch: { theme } }), showError);
 
 function send(type, payload = {}) {
   return chrome.runtime.sendMessage({ type, ...payload }).then((res) => {
@@ -166,8 +186,8 @@ function renderMeetMic() {
   if (!m || (!m.label && m.muted == null)) return;
   const follow = !(state.settings?.micDeviceId);
   const parts = [];
-  if (m.label) parts.push(follow ? `Following Google Meet: ${m.label}` : `Google Meet uses: ${m.label} (you picked a different mic)`);
-  if (m.muted === true) parts.push(state.settings?.followMeetMute !== false ? 'muted in Meet, your mic is silent in the recording' : 'muted in Meet');
+  if (m.label) parts.push(follow ? `Following meeting microphone: ${m.label}` : `Meeting microphone: ${m.label} (you picked a different mic)`);
+  if (m.muted === true) parts.push(state.settings?.followMeetMute !== false ? 'muted in the meeting, your mic is silent in the recording' : 'muted in the meeting');
   els.micHint.textContent = parts.join(' · ');
 }
 
@@ -200,12 +220,15 @@ function renderStatus() {
 
 const nFinalCount = (s) => (s?.segments || []).filter((x) => !x.provisional).length;
 
-function renderCaptionsStatus(on) {
+function renderCaptionsStatus(on, transcriptPane = false) {
+  historyOpen = !!transcriptPane;
   captionsOn = !!on;
   const recordingCaptions = state.session?.status === 'recording' && state.session.source === SOURCE.MEET_CAPTIONS;
   const card = $(recordingCaptions ? 'transcript-card' : 'ready-card');
   if (els.captionsStatus.parentElement !== card) card.append(els.captionsStatus);
-  const text = captionsOn ? 'Captions: on.' : 'Captions: not found yet.';
+  let text = captionsOn ? 'Captions: on.' : 'Captions: not found yet.';
+  if (historyOpen) text = 'Reading Teams transcript history.';
+  if (!captionsOn && readyTarget?.provider === 'Microsoft Teams' && (!recordingCaptions || state.session.tabId === readyTarget.tabId)) text = 'Open Transcript or Live captions in Teams to capture speech.';
   if (els.captionsStatus.textContent !== text) els.captionsStatus.textContent = text;
 }
 
@@ -263,15 +286,14 @@ function applyProviderUI(p) {
   els.sttFields.hidden = els.source.value !== SOURCE.TAB_AUDIO;
   const hint = $('source-hint');
   if (hint) hint.textContent = els.source.value === SOURCE.TAB_AUDIO
-    ? `Meet captions are optional here. If they are on, ${APP_NAME} uses them only to learn who is speaking, for the cleaned transcript.`
-    : `Meet captions must be on. ${APP_NAME} tries to turn them on; if they stay off, press CC in Meet.`;
+    ? `Live captions are optional here. If they are on, ${APP_NAME} uses them only to learn who is speaking, for the cleaned transcript.`
+    : `Use live captions or open the Teams Transcript pane. ${APP_NAME} tries to turn on live captions. In Teams, choose More → Language and speech → Show live captions if needed.`;
   // show audio-capture controls only for tab-audio source
   if (els.audioExtra) els.audioExtra.hidden = els.source.value !== SOURCE.TAB_AUDIO;
 }
 
 function fillProviderForm(settings, hasKey) {
-  els.theme.value = settings.theme || 'auto';
-  applyTheme(settings.theme);
+  renderTheme(settings.theme);
   const p = settings.provider || PROVIDER.OPENAI_COMPATIBLE;
   els.provider.value = p;
   els.source.value = settings.source || SOURCE.MEET_CAPTIONS;
@@ -331,10 +353,7 @@ els.captureMic?.addEventListener('change', () => persistAudioSetting({ captureMi
 els.followMeetMute?.addEventListener('change', () => persistAudioSetting({ followMeetMute: els.followMeetMute.checked }));
 els.captureTab?.addEventListener('change', () => persistAudioSetting({ captureTab: els.captureTab.checked }));
 els.micDevice?.addEventListener('change', () => persistAudioSetting({ micDeviceId: els.micDevice.value }));
-els.theme?.addEventListener('change', async () => {
-  applyTheme(els.theme.value);
-  try { await send(MSG.SET_SETTINGS, { patch: { theme: els.theme.value } }); } catch (err) { showError(err); }
-});
+
 
 els.refreshMics?.addEventListener('click', () => act(els.refreshMics, async () => {
   {
@@ -348,7 +367,7 @@ els.refreshMics?.addEventListener('click', () => act(els.refreshMics, async () =
     const cur = els.micDevice.value;
     els.micDevice.replaceChildren();
     const def = document.createElement('option');
-    def.value = ''; def.textContent = 'Same as Google Meet (automatic)';
+    def.value = ''; def.textContent = 'Same as meeting (automatic)';
     els.micDevice.append(def);
     for (const m of mics) {
       const o = document.createElement('option');
@@ -356,7 +375,7 @@ els.refreshMics?.addEventListener('click', () => act(els.refreshMics, async () =
       els.micDevice.append(o);
     }
     if (cur) els.micDevice.value = cur;
-    els.micHint.textContent = `${mics.length} mic(s) found. Leave on “Same as Google Meet” unless you want to override it.`;
+    els.micHint.textContent = `${mics.length} mic(s) found. Leave on “Same as meeting” unless you want to override it.`;
     announce(`${mics.length} microphones listed.`);
   }
 }));
@@ -623,7 +642,7 @@ els.start.addEventListener('click', () => act(els.start, async () => {
   const source = els.source.value;
   {
     const target = await views.meetingTarget();
-    if (!target) throw new Error('Open a Google Meet tab first.');
+    if (!target) throw new Error('Open a Google Meet or Teams tab first.');
     // MV3 offscreen documents can't show a mic prompt; get permission here first.
     if (source === SOURCE.TAB_AUDIO && els.captureMic?.checked) await ensureMicPermission();
     await send(MSG.SET_SETTINGS, { patch: { source } });
@@ -866,9 +885,16 @@ async function saveAfterBackgroundWork(sess) {
 function renderTemplatePicker(settings) {
   const chosen = fillTemplateSelect($('summary-template'), settings, settings?.summaryTemplate);
   if (chosen && $('summary-template-hint')) $('summary-template-hint').textContent = chosen.description;
-  if (document.activeElement !== $('summary-language')) fillLanguageSelect($('summary-language'), settings?.summaryLanguage);
+  for (const select of [$('summary-language'), $('ready-summary-language')]) {
+    if (!select.options.length) fillLanguageSelect(select, settings?.summaryLanguage);
+    else if (select.value !== settings.summaryLanguage) select.value = settings.summaryLanguage || '';
+  }
+  $('ready-auto-summarize').checked = settings.autoSummarize !== false;
 }
-$('summary-language')?.addEventListener('change', (e) => persistAudioSetting({ summaryLanguage: e.target.value }));
+for (const select of [$('summary-language'), $('ready-summary-language')]) {
+  select.addEventListener('change', () => persistAudioSetting({ summaryLanguage: select.value }));
+}
+$('ready-auto-summarize').addEventListener('change', (e) => persistAudioSetting({ autoSummarize: e.target.checked }));
 $('summary-template')?.addEventListener('change', (e) => {
   $('summary-template-hint').textContent = describeTemplate(state.settings, e.target.value);
   persistAudioSetting({ summaryTemplate: e.target.value });
@@ -1206,7 +1232,10 @@ function applyState(s) {
     renderTemplatePicker(s.settings);
   }
   if (s.settings || s.hasKey) savedModels.render(state.settings, state.hasKey);
-  if ('session' in s) onSessionTransition(prevSession, state.session);
+  if ('session' in s) {
+    onSessionTransition(prevSession, state.session);
+    if (prevSession?.id !== state.session?.id || prevSession?.status !== state.session?.status) refreshCaptionStatus();
+  }
   if (lastSess) renderLastSession(lastSess); // hide it while another meeting records; settings change its lines
   views?.render(); // ready / recording / stopped, setup chips
   setup?.render(); // first-run setup card
@@ -1221,12 +1250,15 @@ function applyState(s) {
   renderSummary();
   renderRecording();
   renderMeetMic();
-  renderCaptionsStatus(captionsOn);
+  renderCaptionsStatus(captionsOn, historyOpen);
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === MSG.STATE_UPDATE) { applyState(msg.state); return false; }
-  if (msg?.type === MSG.CAPTIONS_STATUS) { renderCaptionsStatus(msg.on); return false; }
+  if (msg?.type === MSG.CAPTIONS_STATUS) {
+    if (_sender.tab?.id === captionTabId()) renderCaptionsStatus(msg.on, msg.historyOpen);
+    return false;
+  }
   if (msg?.type === MSG.RECORDING_PCM || msg?.type === MSG.RECORDING_OPUS) {
     onRecordingChunk(msg).then(() => sendResponse({ ok: true }), err => sendResponse({ error: String(err.message || err) }));
     return true;
@@ -1243,6 +1275,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.activeSession) { /* state_update also fires; keep render fresh */ }
+  if (area === 'local' && changes.settings) {
+    renderTheme(changes.settings.newValue?.theme);
+  }
 });
 
 // ---------- init ----------
@@ -1277,7 +1312,7 @@ function revealField(id) {
 }
 
 // ---------- moments and Settings (sidepanel/views.js) ----------
-var views = createViews({ api: chrome, getState: () => state, send, MSG, openHistory, onViewChange: () => setup?.syncSection(), savingLabel: 'Saving to folder', hasSourceSetting: true });
+var views = createViews({ api: chrome, onTargetChange, getState: () => state, send, MSG, openHistory, onViewChange: () => setup?.syncSection(), savingLabel: 'Saving to folder', hasSourceSetting: true });
 views.render();
 // recent meetings change as summaries finish: refresh at most every 2 s
 let recentTimer = null;
@@ -1287,6 +1322,7 @@ function scheduleRecent() { if (!recentTimer) recentTimer = setTimeout(() => { r
 // Shows that the meeting and your mic are coming through, and flags a long silence once.
 const SILENT_AFTER = { tab: 45_000, mic: 60_000 };
 const NO_SOUND = { tab: 'No meeting sound for a while', mic: 'No sound from your mic for a while' };
+const NO_SOURCE = 'No meeting audio found in this tab'; // page-audio fallback: the Meet hook sees no stream to record
 const silentSince = { tab: 0, mic: 0 };
 const warned = { tab: false, mic: false };
 function renderLevels(m) {
@@ -1299,7 +1335,8 @@ function renderLevels(m) {
     const v = m[key];
     let st = 'ok', note = '';
     if (v == null) { st = 'off'; note = 'Not recorded'; silentSince[key] = 0; }
-    else if (key === 'mic' && m.micMuted) { st = 'off'; note = 'Muted in Meet'; silentSince[key] = 0; }
+    else if (key === 'mic' && m.micMuted) { st = 'off'; note = 'Muted in the meeting'; silentSince[key] = 0; }
+    else if (key === 'tab' && v < 0.04 && state.session?.pageAudio?.attached === 0) { st = 'warn'; note = NO_SOURCE; silentSince[key] = 0; }
     else if (v < 0.04) {
       silentSince[key] ||= now;
       if (now - silentSince[key] > SILENT_AFTER[key]) { st = 'warn'; note = NO_SOUND[key]; }
@@ -1321,8 +1358,9 @@ function resetLevels() {
 }
 
 // ---------- first-run setup (sidepanel/setup.js) ----------
-let providerSnapshot = ''; // the provider form as setup step 2 showed it
+let providerSnapshot = ''; // the provider form when its setup step opened
 var setup = createSetup({ getState: () => state, send, MSG, act, steps: [
+  { title: 'Meeting summaries', move: 'summary-defaults' },
   {
     title: `How should ${APP_NAME} listen?`, lead: 'You can change this any time in Settings.', choices: true,
     onEnter: () => { const v = state.settings?.source || SOURCE.MEET_CAPTIONS; for (const r of document.querySelectorAll('input[name="setup-source"]')) r.checked = r.value === v; },

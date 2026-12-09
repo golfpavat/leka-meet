@@ -6,7 +6,7 @@
 // Meet decorates its tab title on either end. Older sessions may still have those decorations.
 export function meetingTitleText(title) {
   return typeof title === 'string'
-    ? title.trim().replace(/^Meet\s*[-–]\s*/i, '').replace(/\s*[-|]\s*Google Meet$/i, '').trim()
+    ? title.trim().replace(/^Meet\s*[-–]\s*/i, '').replace(/\s*[-|]\s*(?:Google Meet|Microsoft Teams)$/i, '').trim()
     : '';
 }
 

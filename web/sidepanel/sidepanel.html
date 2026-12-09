@@ -14,6 +14,7 @@
       <h1 data-app-name>Ai Leka</h1>
       <div class="header-actions">
         <button type="button" id="open-history" data-icon="history" class="secondary small">Past sessions</button>
+        <button type="button" id="theme-shortcut" class="icon-button" role="switch" aria-label="Dark mode" aria-checked="false" data-icon="sun"></button>
         <button type="button" id="open-settings" data-icon="settings" class="icon-button" aria-label="Settings" aria-expanded="false" aria-controls="settings-view"></button>
       </div>
     </div>
@@ -38,11 +39,11 @@
     <!-- ================= the meeting: ready → recording → stopped ================= -->
     <div id="meeting-view">
       <section id="setup-card" class="card setup-card" aria-labelledby="setup-title" hidden>
-        <div class="setup-top"><p class="eyebrow">Set up · <span id="setup-progress">1 of 3</span></p><button type="button" id="setup-skip" class="link-button">Skip setup</button></div>
+        <div class="setup-top"><p class="eyebrow">Set up · <span id="setup-progress">1 of 4</span></p><button type="button" id="setup-skip" class="link-button">Skip setup</button></div>
         <h2 id="setup-title" tabindex="-1"></h2>
         <p id="setup-lead" class="hint"></p>
         <div id="setup-choices" class="setup-choices" role="radiogroup" aria-label="How Ai Leka listens" data-app-label="How {app} listens" hidden>
-          <label class="choice"><input type="radio" name="setup-source" value="meet-captions" checked><span><strong>Meet captions</strong><small>Free, no key. Speaker names come from Google Meet.</small></span></label>
+          <label class="choice"><input type="radio" name="setup-source" value="meet-captions" checked><span><strong>Live captions</strong><small>Free, no key. Uses speaker names from Google Meet or Teams.</small></span></label>
           <label class="choice"><input type="radio" name="setup-source" value="tab-audio"><span><strong>Mic + meeting audio</strong><small>Records the sound and transcribes it. Needs a speech-to-text key.</small></span></label>
         </div>
         <div id="setup-slot"></div>
@@ -51,7 +52,15 @@
 
       <section id="ready-card" class="card ready-card" aria-labelledby="meeting-target">
         <p class="eyebrow">Next meeting</p>
-        <h2 id="meeting-target">Open your Google Meet tab</h2>
+        <h2 id="meeting-target">Open your Google Meet or Teams tab</h2>
+        <div class="field">
+          <label for="ready-summary-language">Summary language</label>
+          <select id="ready-summary-language"></select>
+        </div>
+        <div class="field checkbox">
+          <input id="ready-auto-summarize" type="checkbox" role="switch" checked>
+          <label for="ready-auto-summarize">Auto-summary</label>
+        </div>
         <button type="button" id="start" data-icon="record" class="big">Start transcribing</button>
         <ul id="setup-chips" class="setup-chips" aria-label="Your setup (opens Settings)"></ul>
         <p id="captions-status" class="hint" aria-live="polite">Captions: checking…</p>
@@ -121,17 +130,51 @@
         <h2 id="settings-heading" tabindex="-1">Settings</h2>
       </div>
 
+      <section id="settings-summaries" class="card" aria-labelledby="sum-heading">
+        <h2 id="sum-heading">Summaries</h2>
+        <div id="summary-defaults">
+          <div class="field">
+            <label for="summary-language">Summary language</label>
+            <select id="summary-language" aria-describedby="language-hint"></select>
+            <p class="hint" id="language-hint">Use this language by default. You can choose another for a single meeting in Past sessions.</p>
+          </div>
+          <div class="field checkbox">
+            <input id="auto-summarize" type="checkbox" role="switch" checked aria-describedby="auto-summary-hint">
+            <label for="auto-summarize">Auto-summary</label>
+            <p class="hint" id="auto-summary-hint">Generate a summary with your AI provider when the meeting ends.</p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="summary-template">Summary template</label>
+          <div class="row"><select id="summary-template"></select><button type="button" id="edit-templates" data-icon="summary" class="secondary small">Edit templates</button></div>
+          <p class="hint" id="summary-template-hint"></p>
+        </div>
+        <p class="hint">Auto-summary runs even when the panel is closed. Record-only meetings are transcribed first.</p>
+      </section>
+
+      <section id="settings-appearance" aria-labelledby="appearance-heading" class="card">
+        <h2 id="appearance-heading">Appearance</h2>
+        <div class="field checkbox">
+          <input id="theme" type="checkbox" role="switch">
+          <label for="theme">Dark mode</label>
+        </div>
+        <div class="field checkbox">
+          <input id="theme-system" type="checkbox" role="switch" checked>
+          <label for="theme-system">Follow system theme</label>
+        </div>
+      </section>
+
       <section id="settings-transcription" aria-labelledby="rec-heading" class="card">
         <h2 id="rec-heading">Transcription</h2>
         <div class="field">
           <label for="source">Transcript source</label>
           <select id="source" name="source">
-            <option value="meet-captions">Google Meet captions (speaker names, no key)</option>
+            <option value="meet-captions">Live captions (speaker names, no key)</option>
             <option value="tab-audio">Microphone + tab audio + speech-to-text</option>
           </select>
-          <p class="hint" id="source-hint">Meet captions must be on. <span data-app-name>Ai Leka</span> tries to turn them on; if they stay off, press CC in Meet.</p>
+          <p class="hint" id="source-hint">Use live captions or open the Teams Transcript pane. <span data-app-name>Ai Leka</span> tries to turn on live captions. In Teams, choose More → Language and speech → Show live captions if needed.</p>
         </div>
-        <p class="hint">Start from your Google Meet tab. With audio, you still hear the meeting while it records.</p>
+        <p class="hint">Start from your Google Meet or Teams tab. With audio, you still hear the meeting while it records.</p>
         <fieldset id="audio-extra" class="subfields" hidden>
         <legend>Audio capture</legend>
 
@@ -152,27 +195,27 @@
         </div>
 
         <div class="field checkbox">
-        <input id="capture-mic" name="captureMic" type="checkbox" checked>
+        <input id="capture-mic" name="captureMic" type="checkbox" role="switch" checked>
         <label for="capture-mic">Record my microphone too</label>
         <p class="hint">Your voice goes into the same recording. You won't hear an echo.</p>
         </div>
 
         <div class="field checkbox">
-        <input id="follow-meet-mute" name="followMeetMute" type="checkbox" checked>
-        <label for="follow-meet-mute">Silence my mic in the recording while I'm muted in Meet</label>
+        <input id="follow-meet-mute" name="followMeetMute" type="checkbox" role="switch" checked>
+        <label for="follow-meet-mute">Silence my mic in the recording while I'm muted in the meeting</label>
         </div>
 
         <div class="field checkbox">
-        <input id="capture-tab" name="captureTab" type="checkbox" checked>
+        <input id="capture-tab" name="captureTab" type="checkbox" role="switch" checked>
         <label for="capture-tab">Capture meeting tab audio</label>
         </div>
 
         <div class="field">
         <label for="mic-device">Microphone</label>
         <select id="mic-device" name="micDeviceId">
-        <option value="">Same as Google Meet (automatic)</option>
+        <option value="">Same as meeting (automatic)</option>
         </select>
-        <p class="hint" id="mic-hint">Follows the mic Google Meet is using. Pick a device only to override it.</p>
+        <p class="hint" id="mic-hint">Follows the mic your meeting is using. Pick a device only to override it.</p>
         </div>
         <button type="button" id="refresh-mics" class="secondary small">List microphones</button>
 
@@ -220,7 +263,7 @@
       </div>
 
       <div class="field checkbox">
-      <input id="store-keys-locally" name="storeKeysLocally" type="checkbox" checked>
+      <input id="store-keys-locally" name="storeKeysLocally" type="checkbox" role="switch" checked>
       <label for="store-keys-locally">Remember key on this device</label>
       <p class="hint">Uncheck to keep the key only for this browser session.</p>
       </div>
@@ -314,33 +357,18 @@
         <ul id="profiles" class="profiles" hidden></ul>
       </section>
 
-      <section id="settings-summaries" aria-labelledby="sum-heading" class="card">
-        <h2 id="sum-heading">Summaries</h2>
+      <section id="settings-chat" class="card" aria-labelledby="chat-heading">
+        <h2 id="chat-heading">Meeting chat</h2>
         <div class="field checkbox">
-          <input id="auto-summarize" name="autoSummarize" type="checkbox" checked>
-          <label for="auto-summarize">Summarize automatically when the meeting ends</label>
-        </div>
-        <div class="field checkbox">
-          <input id="capture-chat" name="captureChat" type="checkbox" checked>
+          <input id="capture-chat" name="captureChat" type="checkbox" role="switch" checked>
           <label for="capture-chat">Keep the meeting chat</label>
         </div>
         <p class="hint">Messages typed in Meet's chat go into the transcript and the summary, marked as chat.</p>
         <div class="field checkbox">
-          <input id="chat-sweep" name="chatSweepOnStop" type="checkbox" checked>
+          <input id="chat-sweep" name="chatSweepOnStop" type="checkbox" role="switch" checked>
           <label for="chat-sweep">At Stop, open Meet's chat for a moment to collect every message</label>
         </div>
         <p class="hint">Catches messages sent before you pressed Start, and long ones Meet cuts short in pop-ups.</p>
-        <div class="field">
-          <label for="summary-template">Summary template</label>
-          <div class="row"><select id="summary-template"></select><button type="button" id="edit-templates" data-icon="summary" class="secondary small">Edit templates</button></div>
-          <p class="hint" id="summary-template-hint"></p>
-        </div>
-        <div class="field">
-          <label for="summary-language">Summary language</label>
-          <select id="summary-language"></select>
-          <p class="hint">“Same as the meeting” writes in the language people spoke. Pick one to always get the summary in it, translated if needed. You can change it for one meeting under Past sessions.</p>
-        </div>
-        <p class="hint">Runs in the background when the meeting ends, even if you close this panel. “Record only” meetings are transcribed first. Every meeting is under Past sessions. Meeting text goes only to the AI provider you chose.</p>
       </section>
 
       <section id="settings-saving" aria-labelledby="save-heading" class="card">
@@ -350,11 +378,11 @@
           the cleaned transcript and the summary. If Chrome asks to allow the folder again, press <strong>Save now</strong>.
         </p>
         <div class="field checkbox">
-          <input id="auto-save" name="autoSave" type="checkbox">
+          <input id="auto-save" name="autoSave" type="checkbox" role="switch">
           <label for="auto-save">Save each meeting automatically</label>
         </div>
         <div class="field checkbox">
-          <input id="stream-to-disk" name="streamToDisk" type="checkbox">
+          <input id="stream-to-disk" name="streamToDisk" type="checkbox" role="switch">
           <label for="stream-to-disk">Write the recording to the folder as it records</label>
           <p class="hint">Good for long meetings: the audio is safe on disk as you go.</p>
         </div>
@@ -363,17 +391,6 @@
           <button type="button" id="save-now" data-icon="download" class="secondary">Save now</button>
         </div>
         <p id="save-dir-status" class="hint" role="status" aria-live="polite"></p>
-      </section>
-      <section id="settings-appearance" aria-labelledby="appearance-heading" class="card">
-        <h2 id="appearance-heading">Appearance</h2>
-        <div class="field">
-          <label for="theme">Theme</label>
-          <select id="theme" name="theme">
-            <option value="auto">Auto (follow the system)</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </div>
       </section>
       <p class="settings-foot"><button type="button" id="rerun-setup" class="link-button">Run the setup again</button></p>
     </div>

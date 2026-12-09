@@ -3,6 +3,9 @@
 // handle is stored in the extension's IndexedDB, which the side panel reads.
 // ?allow=1: the folder is already chosen; only ask to allow it again.
 import { APP_NAME } from '../lib/brand.js';
+import { applyStoredTheme } from '../sidepanel/theme.js';
+
+applyStoredTheme();
 
 const IDB_NAME = 'leka-meet';
 const allowOnly = new URLSearchParams(location.search).get('allow') === '1';

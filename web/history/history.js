@@ -5,6 +5,7 @@ import { createFeedback, feedbackError } from '../sidepanel/feedback.js';
 import { fillTemplateSelect } from '../templates/picker.js';
 import { applyIcons, icon } from '../sidepanel/icons.js';
 import { applyTheme } from '../sidepanel/theme.js';
+import { toGoogleChat } from '../lib/chat-format.js';
 import { meetingTitleText } from '../lib/naming.js';
 import { speakersOf, stepsForFixes, countTerm, fixedPieces } from '../lib/corrections.js';
 import { fillLanguageSelect, languageLabel } from '../lib/languages.js';
@@ -12,6 +13,8 @@ import { profileText, settingsAiText } from '../lib/ai-profiles.js';
 import { sessionsFromFiles, sessionsFromDirectory, sessionsFromJsonFiles, backupFile } from '../lib/saved-sessions.js';
 // set a button's text and keep its icon
 const label = (el, text) => { el.textContent = text; applyIcons(el.parentElement || document); };
+// the copy button keeps a small caret when it opens the format menu
+const labelCopy = (text) => { label($('copy'), text); const caret = el('span', '▾', 'caret'); caret.setAttribute('aria-hidden', 'true'); $('copy').append(caret); };
 
 const $ = id => document.getElementById(id);
 const api = globalThis.browser || chrome;
@@ -94,9 +97,14 @@ function list() {
       await openSession(s.id, true);
       return false;
     });
+    // Anywhere in the card opens the session; only the edit button keeps its own action.
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('.edit-session') || e.target.closest('.session')) return;
+      b.click();
+    });
     return row;
   });
-  $('sessions').replaceChildren(...(entries.length ? entries : [el('p', rows.length ? 'No meetings match your search.' : `No meetings yet. Start one from the ${APP_NAME} panel on your Google Meet tab; it shows up here when it ends. Have a backup or a saved folder? Press “Import” or “Load from folder”.`, 'empty')]));
+  $('sessions').replaceChildren(...(entries.length ? entries : [el('p', rows.length ? 'No meetings match your search.' : `No meetings yet. Start one from the ${APP_NAME} panel on your Google Meet or Teams tab; it shows up here when it ends. Have a backup or a saved folder? Press “Import” or “Load from folder”.`, 'empty')]));
   if (focused) $('sessions').querySelector(`[data-session="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   if (focusedEdit) focusSessionEditorButton(focusedEdit);
 }
@@ -373,9 +381,12 @@ function openNames() {
 
 function content() {
   const body0 = $('content');
+  closeCopyMenu();
   if (editing) {
     if (body0.dataset.editing !== `${editing.id}:${editing.view}`) editor(body0);
     $('copy').hidden = true;
+    $('copy').classList.remove('has-menu');
+    $('copy').removeAttribute('aria-haspopup');
     return;
   }
   delete body0.dataset.editing;
@@ -396,8 +407,10 @@ function content() {
       b.setAttribute('aria-pressed', String(b.dataset.view === view));
       if (b.dataset.view === view) body0.setAttribute('aria-label', b.textContent);
     }
-    label($('copy'), 'Copy chat');
+    labelCopy('Copy chat');
     $('copy').hidden = !current.chat?.length;
+    $('copy').classList.remove('has-menu');
+    $('copy').removeAttribute('aria-haspopup');
     return;
   }
   const cleaned = view === 'cleaned';
@@ -418,13 +431,17 @@ function content() {
       p.append(el('strong', (s.speaker || 'Unknown') + ': '), ...fixed(s.text || '')); body.append(p);
     }
   } else if (text) { const p = el('p'); p.append(...fixed(text)); body.append(p); }
-  else body.append(el('p', summary ? 'No summary yet.' : cleaned ? 'No cleaned transcript yet.' : 'No transcript yet. Transcribe the recording, or load it from disk.', 'empty'));
+  else body.append(el('p', summary ? 'No summary yet.' : cleaned ? 'No cleaned transcript yet.' : 'No transcript yet. Transcribe the recording, or add it from disk.', 'empty'));
   for (const b of document.querySelectorAll('[data-view]')) {
     b.setAttribute('aria-pressed', String(b.dataset.view === view));
     if (b.dataset.view === view) body.setAttribute('aria-label', b.textContent);
   }
-  label($('copy'), summary ? 'Copy summary' : 'Copy transcript');
+  labelCopy(summary ? 'Copy summary' : 'Copy transcript');
   $('copy').hidden = !(text || (!summary && segments?.length));
+  const hasMenu = Boolean(summary && text);
+  $('copy').classList.toggle('has-menu', hasMenu);
+  if (hasMenu) $('copy').setAttribute('aria-haspopup', 'menu');
+  else $('copy').removeAttribute('aria-haspopup');
 }
 function render() {
   const s = current;
@@ -535,7 +552,7 @@ function readWav(buffer) {
     const offset = pos + 8;
     if (tag(pos) === 'fmt ') {
       if (len < 16 || offset + len > d.byteLength || d.getUint16(offset, true) !== 1 || d.getUint16(offset + 14, true) !== 16) throw invalid();
-      if (d.getUint16(offset + 2, true) !== 1) throw feedbackError('Only mono recordings are supported', ['Convert the recording to a mono, 16-bit PCM WAV and load it again.']);
+      if (d.getUint16(offset + 2, true) !== 1) throw feedbackError('Only mono recordings are supported', ['Convert the recording to a mono, 16-bit PCM WAV and add it again.']);
       rate = d.getUint32(offset + 4, true);
     } else if (tag(pos) === 'data') {
       start = offset; size = len || d.byteLength - offset; break;
@@ -781,7 +798,17 @@ bind($('save-text'), async () => {
   return any ? true : false;
 });
 bind($('fix-summarize'), () => processSession(current.id, stepsForFixes(current)));
-bind($('copy'), async () => {
+function closeCopyMenu() {
+  $('copy-menu').hidden = true;
+  $('copy').setAttribute('aria-expanded', 'false');
+}
+function openCopyMenu() {
+  if (!current?.summary) return;
+  $('copy-menu').hidden = false;
+  $('copy').setAttribute('aria-expanded', 'true');
+  $('copy-md').focus();
+}
+async function copyCurrent() {
   if (view === 'chat') {
     await navigator.clipboard.writeText((current.chat || []).map((m) => `${m.time ? `[${m.time}] ` : ''}${m.sender}: ${m.text}`).join('\n'));
     fb.toast('Chat copied');
@@ -791,7 +818,40 @@ bind($('copy'), async () => {
   const text = view === 'summary' ? current.summary : segments?.map(s => (s.speaker || 'Unknown') + ': ' + s.text).join('\n') || current.cleaned?.raw;
   await navigator.clipboard.writeText(text);
   fb.toast(view === 'summary' ? 'Summary copied' : 'Transcript copied');
+}
+// Only the Summary view has a format choice; the other views still copy in one press.
+$('copy').addEventListener('click', () => {
+  if (view === 'summary' && current?.summary) {
+    if ($('copy-menu').hidden) openCopyMenu(); else closeCopyMenu();
+  } else {
+    closeCopyMenu();
+    fb.act($('copy'), copyCurrent).catch(fb.showError);
+  }
 });
+$('copy').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' && view === 'summary' && current?.summary) { e.preventDefault(); openCopyMenu(); }
+  else if (e.key === 'Escape') closeCopyMenu();
+});
+$('copy-menu').addEventListener('keydown', (e) => {
+  const items = [...$('copy-menu').querySelectorAll('[role="menuitem"]')];
+  if (e.key === 'Escape') { e.preventDefault(); closeCopyMenu(); $('copy').focus(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+  }
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.copy-menu')) closeCopyMenu(); });
+async function copyAs(kind) {
+  try {
+    await navigator.clipboard.writeText(kind === 'chat' ? toGoogleChat(current?.summary) : (current?.summary || ''));
+    fb.toast(kind === 'chat' ? 'Summary copied for Google Chat' : 'Summary copied');
+  } catch (err) { fb.showError(err); }
+  closeCopyMenu();
+  $('copy').focus();
+}
+$('copy-md').addEventListener('click', () => copyAs('md'));
+$('copy-chat').addEventListener('click', () => copyAs('chat'));
 for (const format of ['txt','vtt','srt','json','md','wav']) {
   const label = format === 'md' ? 'summary.md' : format === 'wav' ? 'recording' : '.' + format;
   const b = el('button', label, 'secondary small'); b.type = 'button'; b.id = 'download-' + format;
@@ -803,7 +863,7 @@ for (const format of ['txt','vtt','srt','json','md','wav']) {
     else if (format === 'wav') {
       const rec = await getRecording(s.id);
       const { bytes, mime, ext } = recordingBytes(rec);
-      if (!bytes) throw feedbackError('Recording unavailable', ['Load the recording from disk and try again.']);
+      if (!bytes) throw feedbackError('Recording unavailable', ['Add the recording to this session, then try again.']);
       blob = new Blob([bytes], { type: mime }); filename = `recording.${ext}`;
     } else {
       const result = await send(MSG.EXPORT_SESSION, { id: s.id, format });

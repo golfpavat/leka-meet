@@ -186,7 +186,9 @@ async function startCapture(opts) {
       });
     } catch (err) {
       await stopCapture();
-      throw new Error(`tab getUserMedia failed: ${err?.message || err}`);
+      const error = new Error(`tab getUserMedia failed: ${err?.message || err}`);
+      error.tabStreamUnavailable = err?.name === 'NotFoundError';
+      throw error;
     }
   }
 
@@ -384,7 +386,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === MSG.START_CAPTURE) {
     starting = starting.then(() => startCapture(msg)).then(
       () => sendResponse({ ok: true }),
-      err => sendResponse({ error: String(err.message || err) }),
+      err => sendResponse({ error: String(err.message || err), tabStreamUnavailable: err.tabStreamUnavailable === true }),
     );
     return true;
   }

@@ -6,11 +6,10 @@
 import { PROVIDER_DEFAULTS, SOURCE } from '../lib/types.js';
 import { resolveTemplate } from '../lib/templates.js';
 import { meetingTitleText } from '../lib/naming.js';
+import { meetingSite, meetingTabPatterns } from '../lib/meeting-sites.js';
 import { applyIcons } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
-const MEET_ORIGIN = 'https://meet.google.com/';
-const MEET_CALL = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:[/?#]|$)/;
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
 
 export function elapsed(ms) {
@@ -21,7 +20,7 @@ export function elapsed(ms) {
 
 // api: chrome or browser. getState(): { session, settings, hasKey }.
 // savingLabel: what "automatic saving on" means in this build.
-export function createViews({ api, getState, send, MSG, openHistory, savingLabel, onViewChange, hasSourceSetting = true, allowBackgroundMeet = false }) {
+export function createViews({ api, getState, send, MSG, openHistory, savingLabel, onViewChange, onTargetChange, hasSourceSetting = true, allowBackgroundMeet = false }) {
   let timer = null;
   let timerStart;
 
@@ -72,7 +71,7 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
     const audioLabel = mic && tab ? 'Mic + meeting audio' : mic ? 'Mic' : tab ? 'Meeting audio' : 'No audio inputs';
     const streaming = hasSourceSetting && settings.source === SOURCE.TAB_AUDIO && settings.streamToDisk;
     const chips = [
-      hasSourceSetting && { text: settings.source === SOURCE.TAB_AUDIO ? audioLabel : 'Meet captions', goto: 'settings-transcription' },
+      hasSourceSetting && { text: settings.source === SOURCE.TAB_AUDIO ? audioLabel : 'Live captions', goto: 'settings-transcription' },
       { text: needsKey ? `${d.label || 'AI'}: add key` : (d.label || 'AI provider'), goto: 'provider-form', warn: needsKey },
       { text: resolveTemplate(settings.summaryTemplate, settings.customTemplates).name, goto: 'settings-summaries' },
       { text: settings.autoSave ? savingLabel : streaming ? 'Saving recording to folder' : 'Not saving files', goto: 'settings-saving' },
@@ -94,14 +93,14 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
   // ---------- which meeting Start will transcribe ----------
   async function meetingTarget() {
     let [tab] = await api.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.url?.startsWith(MEET_ORIGIN)) {
+    if (!meetingSite(tab?.url)) {
       if (!allowBackgroundMeet) return null;
-      [tab] = await api.tabs.query({ url: MEET_ORIGIN + '*' });
+      [tab] = await api.tabs.query({ url: meetingTabPatterns });
     }
-    if (!tab) return null;
-    const meetingCode = tab.url.match(MEET_CALL)?.[1] || null;
+    const site = meetingSite(tab?.url);
+    if (!site) return null;
     const title = meetingTitleText(tab.title);
-    return { tabId: tab.id, meetingCode, title: title || null };
+    return { tabId: tab.id, ...site, title: title || site.provider };
   }
   let targetRequest = 0;
   let targetTabId;
@@ -109,19 +108,21 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
     const request = ++targetRequest;
     const target = await meetingTarget().catch(() => null);
     if (request !== targetRequest) return;
+    const changed = target?.tabId !== targetTabId;
     targetTabId = target?.tabId;
+    if (changed) onTargetChange?.(target);
     const { title, meetingCode } = target || {};
-    const name = title && title !== meetingCode && !/^meet$/i.test(title) ? title : meetingCode ? `Meet ${meetingCode}` : 'Google Meet';
-    $('meeting-target').textContent = target ? name : 'Open your Google Meet tab';
+    const name = title && title !== meetingCode && !/^meet$/i.test(title) ? title : meetingCode ? `Meet ${meetingCode}` : target?.provider;
+    $('meeting-target').textContent = target ? name : 'Open your Google Meet or Teams tab';
     $('ready-card').dataset.onMeet = String(!!target);
   }
   api.tabs?.onActivated?.addListener(refreshTarget);
   api.tabs?.onUpdated?.addListener((id, info, tab) => {
-    if ((info.url || info.title) && (tab.active || id === targetTabId || (allowBackgroundMeet && info.url?.startsWith(MEET_ORIGIN)))) refreshTarget();
+    if ((info.url || info.title) && (tab.active || id === targetTabId || (allowBackgroundMeet && meetingSite(info.url)))) refreshTarget();
   });
   if (allowBackgroundMeet) {
     api.tabs?.onRemoved?.addListener((id) => { if (id === targetTabId) refreshTarget(); });
-    api.tabs?.onCreated?.addListener((tab) => { if (tab.url?.startsWith(MEET_ORIGIN)) refreshTarget(); });
+    api.tabs?.onCreated?.addListener((tab) => { if (meetingSite(tab.url)) refreshTarget(); });
   }
 
   // ---------- recent meetings ----------

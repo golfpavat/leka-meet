@@ -1,3 +1,6 @@
+import { mergeTeamsHistory, matchHistoryForLive, splitTeamsLabel } from './lib/teams-transcript.js';
+import { attachCaptions, finishTranscript } from './lib/attach-captions.js';
+import { meetingSite, canContinueMeeting } from './lib/meeting-sites.js';
 // Service worker: source of truth. MV3 service workers are ephemeral, so ALL
 // durable state lives in chrome.storage; nothing important is kept in globals.
 
@@ -121,9 +124,18 @@ async function startSession({ source, meetingCode, title, tabId }) {
     }
   }
 
-  // ask the content script + (robustly) use trusted CDP input to turn captions on
   if (session.tabId != null) {
-    try { await chrome.tabs.sendMessage(session.tabId, { type: 'mt:ensure-captions', on: settings.autoEnableCaptions }); } catch { /* not ready */ }
+    try {
+      await attachCaptions(chrome, session, settings.autoEnableCaptions);
+    } catch (err) {
+      if (session.source === SOURCE.MEET_CAPTIONS) {
+        session.status = 'error';
+        session.error = 'Could not attach to this meeting. Allow site access for the extension and press Start again. ' + (err?.message || err);
+        await serial(async () => {
+          if ((await getActiveSession())?.id === session.id) await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: session });
+        });
+      }
+    }
   }
 
   await broadcastState();
@@ -137,7 +149,7 @@ async function stopFlow(expectId = null) {
   const s = await getActiveSession();
   if (expectId && s?.id !== expectId) return s;
   if (s?.status === 'stopped') return s;
-  await sweepChat(s).catch(() => {}); // the chat, while the Meet tab still shows it
+  await finishMeetingReaders(s).catch(() => {}); // the chat, while the Meet tab still shows it
   await stopCapture();
   await audioQueue.catch(() => {});
   return serial(() => stopSession(s?.id || null));
@@ -152,6 +164,13 @@ async function stopSession(id, endedAt = new Date().toISOString()) {
   session.status = 'stopped';
   // strip internal merge state before saving
   delete session.captionState;
+  for (const segment of session.segments) {
+    delete segment.historyKey;
+    delete segment.historyText;
+    delete segment.historyAt;
+    delete segment.liveKeys;
+    delete segment.liveReplay;
+  }
   // archive (newest first); the archive copy never holds the WAV itself
   const sessions = (await getArchive()).filter((x) => x.id !== session.id);
   sessions.unshift(archivable(session));
@@ -400,8 +419,8 @@ async function runProcess(id, steps, waitForRecordingMs, template = null, langua
       if (!recordingBytes(rec).bytes) {
         const s = await loadSession(id);
         throw new Error(s?.savedFolder
-          ? 'No recording stored for this session. Open Past sessions, then press “Load recording…” (it is in the output folder).'
-          : 'No recording stored for this session. Open Past sessions, then press “Load recording…”.');
+          ? 'No recording stored for this session. Open Past sessions, then press “Add recording” (it is in the output folder).'
+          : 'No recording stored for this session. Open Past sessions, then press “Add recording”.');
       }
       await setPost(id, { step: 'transcribing', progress: { done: 0, total: 0 } });
       const { segments, sttError } = await transcribeSavedRecording(id, rec, (done, total) => setPost(id, { step: 'transcribing', progress: { done, total } }));
@@ -505,11 +524,29 @@ async function sweepChat(session) {
 
 // ---------- captions ----------
 
-async function onCaptionEvent(event) {
+async function finishMeetingReaders(session) {
+  const rows = await finishTranscript(chrome, session);
+  if (rows.length) await serial(() => onTeamsTranscript({ sessionId: session.id, rows }, session.tabId));
+  await sweepChat(session);
+}
+
+async function onTeamsTranscript(msg, tabId) {
   const session = await getActiveSession();
-  if (!session || session.status !== 'recording') return;
+  if (!session || session.id !== msg.sessionId || session.tabId !== tabId || session.status !== 'recording') return;
+  const merged = mergeTeamsHistory(session, msg.rows);
+  if (merged !== session) {
+    await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: merged });
+    broadcastState();
+  }
+  return { ok: true };
+}
+
+async function onCaptionEvent(event, tabId, teamsLive) {
+  const session = await getActiveSession();
+  if (!session || session.status !== 'recording' || session.tabId !== tabId) return;
 
   // track participant names from captions in every mode
+  if (teamsLive) event = splitTeamsLabel(event, session.participants);
   const speaker = (event.speaker || '').trim();
   if (speaker && speaker !== 'Unknown' && !session.participants.includes(speaker)) {
     session.participants.push(speaker);
@@ -530,15 +567,25 @@ async function onCaptionEvent(event) {
     return;
   }
 
+  if (teamsLive) {
+    const matched = matchHistoryForLive(session, event);
+    if (matched) {
+      if (matched !== session) {
+        await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: matched });
+        broadcastState();
+      }
+      return;
+    }
+  }
   const merged = mergeCaptionEvent(session, event);
   merged.session.participants = session.participants;
   await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: merged.session });
   broadcastState();
 }
 
-async function onMeetingInfo(info) {
+async function onMeetingInfo(info, tabId) {
   const session = await getActiveSession();
-  if (!session || session.status !== 'recording') return;
+  if (!session || session.status !== 'recording' || session.tabId !== tabId) return;
   if (info.meetingCode) session.meetingCode = info.meetingCode;
   if (info.title) session.title = meetingTitleText(info.title) || session.title;
   for (const p of cleanParticipants(info.participants)) {
@@ -556,13 +603,13 @@ async function startAudioCapture(tabId) {
   let streamId = null;
   let pageAudio = false;
   if (settings.captureTab !== false) {
-    if (tabId == null) throw new Error('No tab to capture. Open Meet in the active tab.');
+    if (tabId == null) throw new Error('No tab to capture. Open the meeting in the active tab.');
     try {
       streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
     } catch (err) {
       // Some browsers (Vivaldi) only allow tab capture after the extension was
       // "invoked" on the tab. Then record Meet's own incoming audio from the page.
-      if (!/not been invoked|activeTab|cannot be captured/i.test(err?.message || '')) throw err;
+      if (!/not been invoked|activeTab|cannot be captured|cannot capture a tab with an active stream/i.test(err?.message || '')) throw err;
       pageAudio = true;
     }
   }
@@ -570,7 +617,7 @@ async function startAudioCapture(tabId) {
   // Meet's current mic + muted state, straight from the Meet tab
   let meetMic = null;
   if (tabId != null) { try { meetMic = await chrome.tabs.sendMessage(tabId, { type: 'mt:get-mic-state' }); } catch { /* content not ready */ } }
-  const capture = await chrome.runtime.sendMessage({
+  const request = {
     type: MSG.START_CAPTURE,
     streamId,
     sessionId: session?.id,
@@ -584,12 +631,18 @@ async function startAudioCapture(tabId) {
     meetMicLabel: settings.micDeviceId ? null : (meetMic?.label || null),
     meetMicMuted: settings.followMeetMute !== false && typeof meetMic?.muted === 'boolean' ? meetMic.muted : null,
     pageAudio,
-  });
+  };
+  let capture = await chrome.runtime.sendMessage(request);
+  // Vivaldi can issue a tab stream ID that its offscreen document cannot open.
+  if (streamId && capture?.tabStreamUnavailable) {
+    pageAudio = true;
+    capture = await chrome.runtime.sendMessage({ ...request, streamId: null, pageAudio });
+  }
   if (!capture?.ok) throw new Error(capture?.error || 'The audio recorder did not start.');
   if (pageAudio) {
     let r = null;
     try { r = await chrome.tabs.sendMessage(tabId, { type: 'mt:page-capture', on: true, sessionId: session?.id }); } catch (err) { r = { ok: false, error: String(err?.message || err) }; }
-    if (!r?.ok) throw new Error(`${r?.error || 'page audio capture failed'}. Reload the Meet tab, then press Start.`);
+    if (!r?.ok) throw new Error(`${r?.error || 'page audio capture failed'}. Reload the meeting tab, then press Start.`);
   }
 }
 
@@ -722,6 +775,22 @@ async function onMicSelected(msg) {
   }
 }
 
+// Page-audio fallback: keep what the Meet hook can see with the session (how many audio streams
+// it found), so "no meeting sound" can be read back as a quiet meeting or as audio it never found.
+async function onPageAudioStatus(msg, tabId) {
+  const session = await getActiveSession();
+  if (!session || session.status !== 'recording') return;
+  if (msg.sessionId && msg.sessionId !== session.id) return; // a status from an older recorder
+  if (session.tabId != null && tabId != null && session.tabId !== tabId) return;
+  const { attached, pcs, players, graph, ctx, kind, posted } = msg.status || {};
+  const prev = session.pageAudio;
+  const same = prev && prev.attached === attached && prev.pcs === pcs && prev.players === players && prev.graph === graph && prev.ctx === ctx && prev.kind === kind;
+  if (same && Date.now() - (prev.at || 0) < 60_000) return; // changes, and a heartbeat once a minute
+  session.pageAudio = { attached: attached || 0, pcs: pcs || 0, players: players || 0, graph: graph || 0, ctx: ctx || '', kind: kind || '', posted: posted || 0, at: Date.now() };
+  await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: session });
+  broadcastState();
+}
+
 // Meet tab reported its mic label / muted state. Forward to the offscreen
 // recorder so it uses the same mic and goes silent while Meet is muted.
 async function onMeetMicState(msg, tabId) {
@@ -750,7 +819,7 @@ async function listMicDevices() {
   // MediaDevices enumeration happens in an offscreen doc / page with media access;
   // here we return previously-seen devices + note. The side panel can also enumerate directly.
   const cur = await chrome.storage.local.get('micSeen');
-  return { devices: cur.micSeen || [], note: 'Leave on “Same as Google Meet” to follow Meet’s mic automatically.' };
+  return { devices: cur.micSeen || [], note: 'Leave on “Same as meeting” to follow the meeting microphone automatically.' };
 }
 
 // Panel button: transcribe the current session's recording (replaces its transcript).
@@ -1035,10 +1104,9 @@ function meetingEnded(reason, tabId) {
   return serial(() => onMeetingEnded(reason, tabId)).then((id) => (id ? stopFlow(id) : null));
 }
 
-const MEET_CALL_URL = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[/?#]|$)/;
 chrome.tabs.onRemoved.addListener((tabId) => { meetingEnded('tab-closed', tabId).catch(() => {}); });
 chrome.tabs.onUpdated.addListener((tabId, info) => {
-  if (info.url && !MEET_CALL_URL.test(info.url)) meetingEnded('navigated-away', tabId).catch(() => {});
+  if (info.url && !canContinueMeeting(info.url)) meetingEnded('navigated-away', tabId).catch(() => {});
 });
 
 // ---------- message routing ----------
@@ -1053,8 +1121,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case MSG.CONTENT_READY:
       broadcastState();
       return false;
+    case 'mt:teams-transcript': respond(serial(() => onTeamsTranscript(msg, sender?.tab?.id))); return true;
     case MSG.CAPTION_EVENT:
-      respond(serial(() => onCaptionEvent(msg.event)));
+      respond(serial(() => onCaptionEvent(msg.event, sender?.tab?.id, msg.teamsLive)));
       return true;
     case MSG.CHAT_EVENT:
       respond(serial(() => onChatEvent(msg.messages, sender?.tab?.id ?? null)));
@@ -1063,7 +1132,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       broadcastState();
       return false;
     case MSG.MEETING_INFO:
-      respond(serial(() => onMeetingInfo(msg.info)));
+      respond(serial(() => onMeetingInfo(msg.info, sender?.tab?.id)));
       return true;
     case MSG.MEETING_ENDED:
       respond(meetingEnded(msg.reason || 'call-ended', sender?.tab?.id ?? null));
@@ -1082,6 +1151,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return false;
     case MSG.MEET_MIC_STATE:
       respond(serial(() => onMeetMicState(msg, sender?.tab?.id ?? null)));
+      return true;
+    case MSG.PAGE_AUDIO_STATUS:
+      respond(serial(() => onPageAudioStatus(msg, sender?.tab?.id ?? null)));
       return true;
     case MSG.MIC_SELECTED:
       respond(serial(() => onMicSelected(msg)));
@@ -1218,11 +1290,10 @@ chrome.commands?.onCommand.addListener(async (command, tab) => {
   try { if (tab?.id != null) chrome.sidePanel?.open?.({ tabId: tab.id })?.catch?.(() => {}); } catch { /* not supported */ }
   const session = await getActiveSession();
   if (session?.status === 'recording') { await stopFlow(session.id); return; }
-  const url = tab?.url || '';
-  if (!/^https:\/\/meet\.google\.com\//.test(url)) return;
+  const site = meetingSite(tab?.url);
+  if (!site) return;
   const settings = await getSettings();
-  const meetingCode = (url.match(/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})/) || [])[1] || null;
-  await startSession({ source: settings.source, tabId: tab.id, meetingCode, title: tab.title });
+  await startSession({ source: settings.source, tabId: tab.id, meetingCode: site.meetingCode, title: tab.title || site.provider });
 });
 
 // A fresh worker: mark background work that a previous worker was killed during.

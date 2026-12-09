@@ -5,6 +5,7 @@ import { APP_NAME } from '../lib/brand.js';
 import { BUILT_IN_TEMPLATES, DEFAULT_TEMPLATE_ID, LIMITS, SECTION_FORMATS, allTemplates, resolveTemplate, templatesBackup, importTemplates } from '../lib/templates.js';
 import { createFeedback, feedbackError } from '../sidepanel/feedback.js';
 import { applyIcons } from '../sidepanel/icons.js';
+import { applyTheme } from '../sidepanel/theme.js';
 // set a button's text and keep its icon
 const label = (el, text) => { el.textContent = text; applyIcons(el.parentElement || document); };
 
@@ -30,6 +31,7 @@ const defaultId = () => resolveTemplate(settings.summaryTemplate, custom()).id;
 
 async function load() {
   settings = (await send(MSG.GET_STATE)).settings || settings;
+  applyTheme(settings.theme);
   if (!allTemplates(custom()).some((t) => t.id === selected)) selected = defaultId();
   renderList();
   if (!editing) renderView();
@@ -39,6 +41,7 @@ async function save(patch, templateChange) {
   layout.inert = true;
   try {
     settings = await send(MSG.SET_SETTINGS, { patch, templateChange });
+    applyTheme(settings.theme);
     renderList();
   } finally {
     layout.inert = false;

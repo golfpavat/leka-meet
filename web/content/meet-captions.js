@@ -8,6 +8,7 @@
 
 (() => {
   'use strict';
+  if (globalThis.__meetTranscriber) return;
 
   const MSG = {
     CAPTION_EVENT: 'mt:caption-event',
@@ -15,11 +16,13 @@
     MEETING_INFO: 'mt:meeting-info',
     MEETING_ENDED: 'mt:meeting-ended',
     MEET_MIC_STATE: 'mt:meet-mic-state',
+    PAGE_AUDIO_STATUS: 'mt:page-audio-status',
     CONTENT_READY: 'mt:content-ready',
     KEEPALIVE: 'mt:keepalive',
   };
 
   // ---- caption region discovery (multiple strategies) ----
+  const teams = globalThis.lekaTeams;
   const REGION_SELECTORS = [
     '[role="region"][aria-label*="caption" i]',
     '[aria-label*="captions" i][role="region"]',
@@ -43,6 +46,7 @@
 
   function findCaptionRegion() {
     const docs = meetDocuments();
+    if (teams) return teams.findRegion(docs);
     for (const doc of docs) {
       for (const sel of REGION_SELECTORS) {
         const el = doc.querySelector(sel);
@@ -181,6 +185,7 @@
   }
 
   function scrapeRows(region) {
+    if (teams) return teams.scrapeRows(region);
     const structured = scrapeStructured(region);
     return dedupeRows(structured.length ? structured : scrapeHeuristic(region));
   }
@@ -207,13 +212,53 @@
     return `${r.speaker}#${pageLoad}-${rowIds.get(el)}`;
   }
 
-  function scan() {
+  let historyPanel = null;
+  let liveView = 0;
+  let readHistory = false;
+  let autoCaptions = false;
+  let returningFromPipUntil = 0;
+  let deliveredHistory = '';
+  let historyWrite = null;
+  let visitedPanel = null;
+
+  async function sendHistory(rows) {
+    const sessionId = attachedSession;
+    if (!readHistory || !sessionId || !rows.length) return false;
+    const signature = JSON.stringify(rows);
+    while (historyWrite) await historyWrite;
+    if (!readHistory || sessionId !== attachedSession) return false;
+    if (signature === deliveredHistory) return true;
+    historyWrite = chrome.runtime.sendMessage({ type: 'mt:teams-transcript', sessionId, rows }).then(reply => {
+      if (!reply?.ok || attachedSession !== sessionId) return false;
+      deliveredHistory = signature;
+      return true;
+    }).catch(() => false).finally(() => { historyWrite = null; });
+    return historyWrite;
+  }
+
+  function scan(commitVisible = false) {
     // A visible "Turn on captions" button means captions are OFF: don't trust
     // the aria-live fallback (Meet has other live regions with text).
-    region = findCaptionsToggle() ? null : findCaptionRegion();
-    if (!region) { emitCaptionsStatus(false); return; }
-    emitCaptionsStatus(true);
+    const previousRegion = region;
+    region = !teams && findCaptionsToggle() ? null : findCaptionRegion();
+    historyPanel = teams ? teams.findHistory(meetDocuments()) : null;
+    if (historyPanel) {
+      if (!region) flushPending();
+      if (readHistory && !historyWrite) {
+        const panel = historyPanel;
+        const sessionId = attachedSession;
+        sendHistory(teams.historyRows(panel)).then(saved => {
+          const active = () => readHistory && attachedSession === sessionId && historyPanel === panel;
+          if (!saved || !active() || visitedPanel === panel) return;
+          visitedPanel = panel;
+          teams.visitHistory(panel, active, sendHistory).catch(() => {});
+        });
+      }
+    } else visitedPanel = null;
+    emitCaptionsStatus(!!region || !!historyPanel);
+    if (!region) return;
 
+    const replay = teams && (commitVisible || region !== previousRegion) ? pageLoad + '-' + ++liveView : null;
     const rows = scrapeRows(region);
     snapshot = rows;
 
@@ -233,10 +278,10 @@
         st.lastText = norm(r.text);
         st.stableSince = now;
         // provisional update for live UI
-        emit({ kind: 'provisional', speaker: st.speaker, text: st.lastText, rowKey: key, stableRow: st.stableRow });
+        emit({ kind: 'provisional', replay, speaker: st.speaker, text: st.lastText, rowKey: key, stableRow: st.stableRow });
       }
       // final when stable
-      if (st.lastText && st.lastText !== st.committedText && now - st.stableSince >= STABLE_MS) {
+      if (st.lastText && st.lastText !== st.committedText && (commitVisible || now - st.stableSince >= STABLE_MS)) {
         st.committedText = st.lastText;
         emit({ kind: 'final', speaker: st.speaker, text: st.lastText, rowKey: key, stableRow: st.stableRow, endMs: now });
       }
@@ -259,14 +304,18 @@
   }
 
   function emit(event) {
-    try { chrome.runtime.sendMessage({ type: MSG.CAPTION_EVENT, event }); } catch { /* SW asleep; it'll re-pull */ }
+    if (teams && historyPanel) event.historyOpen = true;
+    try { chrome.runtime.sendMessage({ type: MSG.CAPTION_EVENT, event, teamsLive: !!teams }); } catch { /* SW asleep; it'll re-pull */ }
   }
 
+  let attachedSession = null;
   let captionsOn = null;
+  let lastHistoryOpen = false;
   function emitCaptionsStatus(on) {
-    if (on === captionsOn) return;
+    if (on === captionsOn && !!historyPanel === lastHistoryOpen) return;
+    lastHistoryOpen = !!historyPanel;
     captionsOn = on;
-    try { chrome.runtime.sendMessage({ type: MSG.CAPTIONS_STATUS, on }); } catch { /* ignore */ }
+    try { chrome.runtime.sendMessage({ type: MSG.CAPTIONS_STATUS, on, historyOpen: !!historyPanel }); } catch { /* ignore */ }
   }
 
   // ---- enable captions ----
@@ -287,6 +336,7 @@
   }
   function tryEnableCaptions() {
     if (!wantCaptions || endedSent) return;
+    if (teams && (region || historyPanel)) { wantCaptions = false; return; }
     if (Date.now() - wantCaptionsSince > CAPTION_WAIT_MS) { wantCaptions = false; return; }
     const btn = findCaptionsToggle();
     if (!btn) { if (captionClicks > 0 || Date.now() - wantCaptionsSince > 5000) { if (region) wantCaptions = false; } return; }
@@ -296,11 +346,13 @@
   }
 
   function findCaptionsToggle() {
+    if (teams) return Array.from(document.querySelectorAll(teams.captionsOff)).find(teams.visible) || null;
     const btns = Array.from(document.querySelectorAll('button,[role="button"]'));
     const labelOf = (b) => ((b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').toLowerCase());
     // Material icon ligature: `closed_caption_off` = captions are off (any UI language)
     const iconOf = (b) => norm(b.querySelector('i')?.textContent);
     const candidates = btns.filter((b) => {
+      if (!b.getClientRects().length) return false;
       const icon = iconOf(b);
       if (icon === 'closed_caption_off') return b.getAttribute('aria-pressed') !== 'true';
       if (icon === 'closed_caption') return false; // already on
@@ -341,9 +393,9 @@
     return best;
   }
   function sendMeetingInfo() {
-    const m = location.pathname.match(/\/([a-z]{3}-[a-z]{4}-[a-z]{3})/);
+    const m = !teams && location.pathname.match(/\/([a-z]{3}-[a-z]{4}-[a-z]{3})/);
     const title = norm(document.title.replace(/\s*[-|]\s*Google Meet\s*$/i, '')) || null;
-    const participants = [...new Set(Array.from(document.querySelectorAll('[data-participant-id]'))
+    const participants = teams ? [] : [...new Set(Array.from(document.querySelectorAll('[data-participant-id]'))
       .map(participantName)
       .filter(Boolean))]
       .slice(0, 100);
@@ -359,7 +411,7 @@
   // over. Text is English-only; the grace timeout covers other UI languages. A hidden tab
   // or a picture-in-picture call never ends the meeting on missing controls alone: Meet may
   // move or drop them there (closing the tab or leaving the call page still ends it).
-  const LEAVE_SELECTORS = ['[aria-label*="leave call" i]', '[aria-label*="leave meeting" i]', '[aria-label*="hang up" i]'];
+  const LEAVE_SELECTORS = teams ? [teams.leave] : ['[aria-label*="leave call" i]', '[aria-label*="leave meeting" i]', '[aria-label*="hang up" i]'];
   const ENDED_TEXT = /you left the meeting|you've left the meeting|you have left the meeting|the call has ended|meeting has ended|this call has ended|you've been removed|you have been removed|call ended/i;
   const END_GRACE_MS = 5000;
   let wasInCall = false;
@@ -392,12 +444,14 @@
   }
 
   function checkCallEnded() {
+    // Teams can host consecutive calls without reloading the document.
+    if (teams && endedSent && inCallUi()) { endedSent = false; wasInCall = false; tracker.clear(); }
     if (endedSent) return;
-    if (inCallUi()) { wasInCall = true; leaveGoneSince = 0; return; }
+    if (inCallUi() || (teams && historyPanel)) { wasInCall = true; leaveGoneSince = 0; return; }
     if (!wasInCall) return; // still in the lobby / pre-join screen
-    if (ENDED_TEXT.test((document.body?.innerText || '').slice(0, 4000))) { reportEnded('call-ended'); return; }
+    if (!teams && ENDED_TEXT.test((document.body?.innerText || '').slice(0, 4000))) { reportEnded('call-ended'); return; }
     // reading email in another tab, or the call in picture-in-picture: not an end
-    if (document.visibilityState !== 'visible' || pipDocument()) { leaveGoneSince = 0; return; }
+    if (document.visibilityState !== 'visible' || pipDocument() || Date.now() < returningFromPipUntil) { leaveGoneSince = 0; return; }
     if (!leaveGoneSince) leaveGoneSince = Date.now();
     if (Date.now() - leaveGoneSince >= END_GRACE_MS) reportEnded('call-ui-gone');
   }
@@ -416,6 +470,13 @@
 
   const labelText = (el) => (el.getAttribute('aria-label') || el.getAttribute('data-tooltip') || '').toLowerCase();
   function readMeetMuted() {
+    if (teams) {
+      const mic = document.querySelector('#microphone-button, [data-tid="toggle-mute"]');
+      const label = mic && labelText(mic);
+      if (/^unmute\b/.test(label)) return true;
+      if (/^mute\b/.test(label)) return false;
+      return null;
+    }
     const btns = Array.from(document.querySelectorAll('button, [role="button"]'));
     // 1) Meet's toolbar mic button carries data-is-muted (camera has it too: skip that)
     for (const b of btns) {
@@ -464,10 +525,44 @@
   // ---- page audio relay (fallback when tab capture is refused) ----
   // meet-mic-hook.js posts the meeting's audio as 16 kHz PCM; pass it to the recorder.
   let pageCaptureSession = null;
+  let lastPcmDelivery = Promise.resolve();
   window.addEventListener('message', (e) => {
     if (e.source !== window || e.data?.__lekaMeet !== 'pcm' || !pageCaptureSession) return;
-    try { chrome.runtime.sendMessage({ type: 'mt:page-pcm', sessionId: pageCaptureSession, pcm16Base64: e.data.pcm16Base64 }); } catch { /* ignore */ }
+    try {
+      lastPcmDelivery = chrome.runtime.sendMessage({ type: 'mt:page-pcm', sessionId: pageCaptureSession, pcm16Base64: e.data.pcm16Base64 }).catch(() => {});
+    } catch { /* extension unloaded */ }
   });
+  // The hook posts its partial PCM packet before acknowledging Stop. Keep the
+  // relay and offscreen recorder alive until that packet has crossed both worlds.
+  async function stopPageRelay() {
+    const session = pageCaptureSession;
+    const stopId = crypto.randomUUID();
+    await new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        window.removeEventListener('message', onStopped);
+        resolve();
+      };
+      const onStopped = (e) => {
+        if (e.source === window && e.data?.__lekaMeet === 'stopped' && e.data.stopId === stopId) finish();
+      };
+      const timer = setTimeout(finish, 1000); // the tab may have an older hook
+      window.addEventListener('message', onStopped);
+      window.postMessage({ __lekaMeet: 'cmd', cmd: 'capture-stop', stopId }, '*');
+    });
+    if (pageCaptureSession === session) pageCaptureSession = null;
+    await lastPcmDelivery;
+  }
+  // What the hook can see of the meeting's audio (how many streams it found) goes with the
+  // session: "no meeting sound" then means a quiet meeting, not audio the hook never found.
+  let lastPageAudio = '';
+  function reportPageAudio() {
+    if (!pageCaptureSession) return;
+    const status = document.documentElement.dataset.lekaAudio || '';
+    if (!status || status === lastPageAudio) return;
+    lastPageAudio = status;
+    try { chrome.runtime.sendMessage({ type: MSG.PAGE_AUDIO_STATUS, sessionId: pageCaptureSession, status: JSON.parse(status) }); } catch { /* ignore */ }
+  }
 
   // ---- keepalive port (helps keep MV3 worker warm during a meeting) ----
   let port = null;
@@ -481,8 +576,35 @@
 
   // follow captions into a picture-in-picture call window too
   let observedPip = null;
+  async function recoverAfterPip(sessionId) {
+    const state = await chrome.runtime.sendMessage({ type: 'mt:get-state' }).catch(() => null);
+    if (state?.session?.status !== 'recording' || state.session.id !== sessionId || attachedSession !== sessionId) return;
+    const current = () => attachedSession === sessionId && readHistory && !endedSent && !pipDocument();
+    const active = () => current() && !region && !historyPanel && document.visibilityState === 'visible';
+    // The main tab may regain visibility before Teams finishes replacing its
+    // toolbar and caption panel. Wait for the view action to become available.
+    while (current() && Date.now() < returningFromPipUntil) {
+      scan();
+      if (historyPanel) return;
+      if (active()) {
+        const result = await teams.reopenTranscript(active);
+        if (result !== 'waiting') {
+          if (result === 'unavailable' && active() && autoCaptions) ensureCaptions(true);
+          return;
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 400));
+    }
+    if (active() && autoCaptions) ensureCaptions(true);
+  }
   function watchPip() {
     const pip = pipDocument();
+    if (teams && observedPip && !pip) {
+      observedPip = null;
+      // Teams can remount the toolbar and dismiss the local captions on return.
+      returningFromPipUntil = Date.now() + 15000;
+      if (readHistory && attachedSession) recoverAfterPip(attachedSession);
+    }
     if (!pip?.body || pip === observedPip) return;
     observedPip = pip;
     try { observer?.observe(pip.body, { subtree: true, childList: true, characterData: true }); } catch { /* window closing */ }
@@ -498,7 +620,7 @@
     observer.observe(document.body, { subtree: true, childList: true, characterData: true });
 
     // poll to attach/reattach as Meet re-renders
-    regionPoll = setInterval(() => { watchPip(); scan(); sendMeetingInfo(); checkCallEnded(); reportMicState(); tryEnableCaptions(); }, 1000);
+    regionPoll = setInterval(() => { watchPip(); scan(); sendMeetingInfo(); checkCallEnded(); reportMicState(); reportPageAudio(); tryEnableCaptions(); }, 1000);
     // tab closed / reloaded / navigated away mid-call
     addEventListener('pagehide', () => reportEnded('page-closed'));
     scan();
@@ -506,11 +628,41 @@
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type === 'mt:attach-captions') {
+      if (attachedSession !== msg.sessionId) {
+        attachedSession = msg.sessionId;
+        readHistory = !!teams && msg.readHistory !== false;
+        autoCaptions = msg.on !== false;
+        visitedPanel = null;
+        deliveredHistory = '';
+        tracker.clear();
+        captionsOn = null;
+        // These visible lines may have settled before Start. Commit them now;
+        // subsequent edits reuse their row keys in the new session.
+        scan(true);
+        ensureCaptions(msg.on !== false);
+      }
+      sendResponse({ sessionId: attachedSession });
+      return true;
+    }
+    if (msg?.type === 'mt:finish-transcript' && attachedSession === msg.sessionId) {
+      const panel = readHistory && teams.findHistory(meetDocuments());
+      readHistory = false;
+      attachedSession = null;
+      wantCaptions = false;
+      sendResponse({ rows: panel ? teams.historyRows(panel) : [] });
+      return true;
+    }
     if (msg?.type === 'mt:ensure-captions') { ensureCaptions(msg.on !== false); sendResponse({ ok: true }); return true; }
     if (msg?.type === 'mt:page-capture') {
+      if (!msg.on && pageCaptureSession) {
+        stopPageRelay().then(() => sendResponse({ ok: true }));
+        return true;
+      }
       // the page hook must have loaded with the page (document_start); old tabs need a reload
-      if (msg.on && document.documentElement.dataset.lekaHook !== '1') { sendResponse({ ok: false, error: 'page audio hook missing: reload the Meet tab' }); return true; }
+      if (msg.on && document.documentElement.dataset.lekaHook !== '1') { sendResponse({ ok: false, error: 'page audio hook missing: reload the meeting tab' }); return true; }
       pageCaptureSession = msg.on ? msg.sessionId : null;
+      lastPageAudio = '';
       window.postMessage({ __lekaMeet: 'cmd', cmd: msg.on ? 'capture-start' : 'capture-stop', workletUrl: chrome.runtime.getURL('content/page-pcm-worklet.js') }, '*');
       sendResponse({ ok: true }); return true;
     }
@@ -521,7 +673,7 @@
       const all = Array.from(document.querySelectorAll('button,[role="button"]'));
       const lbl = (x) => ((x.getAttribute('aria-label') || x.textContent || '').toLowerCase());
       const ccBtn = all.find((x) => (lbl(x).includes('caption') || lbl(x).includes('subtitle')) && !lbl(x).includes('translate'));
-      sendResponse({ regionFound: !!region, togglePressed: ccBtn?.getAttribute('aria-pressed') ?? null, toggleLabel: ccBtn ? lbl(ccBtn) : null, canTurnOn: !!b });
+      sendResponse({ regionFound: !!(region || historyPanel), historyOpen: !!historyPanel, togglePressed: ccBtn?.getAttribute('aria-pressed') ?? null, toggleLabel: ccBtn ? lbl(ccBtn) : null, canTurnOn: !!b });
       return true;
     }
     if (msg?.type === 'mt:find-captions-toggle') {

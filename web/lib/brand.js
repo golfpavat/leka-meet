@@ -4,9 +4,9 @@
 export const APP_NAME = "Ai Leka";
 export const APP_FOLDER = "Ai Leka"; // Firefox saves meetings to Downloads/<this>
 export const APP_FILE = "ai_leka"; // start of backup file names
-// The helper's one-line installers (release/ on GitHub) and the release page with its zip
-export const HELPER_INSTALL_SH = "https://raw.githubusercontent.com/golfpavat/leka-meet/main/release/install-helper.sh";
-export const HELPER_INSTALL_PS1 = "https://raw.githubusercontent.com/golfpavat/leka-meet/main/release/install-helper.ps1";
+// The helper's one-line installers (a GitHub release, or release/ on the branch) and the release page
+export const HELPER_INSTALL_SH = "https://github.com/golfpavat/leka-meet/releases/download/help-dev-0.0.2/install-helper.sh";
+export const HELPER_INSTALL_PS1 = "https://github.com/golfpavat/leka-meet/releases/download/help-dev-0.0.2/install-helper.ps1";
 export const HELPER_RELEASES = "https://github.com/golfpavat/leka-meet/releases";
 // Not the name: marks saved folders and backups as this app's, and was the Downloads folder
 // before the name came from release.json. It never changes, so older files keep loading.
