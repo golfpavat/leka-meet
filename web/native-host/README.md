@@ -1,8 +1,10 @@
 # Native messaging host (local CLI provider)
 
-Chrome extensions **cannot spawn processes**. To use a local **Codex**, **Claude**, or **Gemini CLI** with no API key, install this tiny Node.js native messaging host. It receives length-prefixed JSON from the extension and invokes your already-logged-in CLI once per request.
+Chrome extensions **cannot spawn processes**. To use a local **Codex**, **Claude**, or **Gemini CLI** with no API key, install this Bun native messaging host. It receives length-prefixed JSON from the extension and invokes your already-logged-in CLI once per request.
 
-**No npm dependencies. Node.js ≥ 18.** Nothing here talks to the network itself; the CLI does whatever it normally does (it uses your own CLI authentication).
+**No npm dependencies. Bun with SQLite FTS5 support.** Nothing here talks to the network itself; the CLI does whatever it normally does (it uses your own CLI authentication).
+
+The optional device library stores all archived meetings and original recordings in a per-user SQLite database. Enable it under **Past sessions → Connect device library**. Only meeting text and metadata are indexed. The helper also publishes a complete standalone SQLite snapshot at the root of the auto-save folder. Its local working database remains available while the folder is offline.
 
 ## What it does
 
@@ -17,7 +19,7 @@ Chrome extensions **cannot spawn processes**. To use a local **Codex**, **Claude
   - Runs in a **fresh empty temp directory**, cleaned up afterwards.
   - **No tools / read-only sandbox / no MCP / no hooks / no plugins / no session persistence** where supported.
   - **Timeout + kill**; output size capped.
-- **Never reads, stores, or logs API keys.** The CLI uses its own login. No transcript is written to disk by this host (CLI temp dirs are removed).
+- **Never reads, stores, or logs API keys.** The CLI uses its own login. CLI temporary directories are removed after the request. Meetings saved to the device library stay on disk until you delete them.
 
 ### Exact CLI invocations
 
@@ -45,7 +47,7 @@ The helper answers only the extension IDs listed in its manifest. Chrome gives a
 
 The easy way: in the side panel, pick **Local CLI**, open **Set up the helper**, and copy the command. It downloads the installer and runs it, so there is nothing to download or unzip, and it already holds this copy's ID.
 
-1. Install Node.js 18 or newer. Install `codex`, `claude` or `gemini` and sign in.
+1. Install Bun. Install `codex`, `claude` or `gemini` and sign in.
 2. Run the installer in a terminal where the CLI works: the helper keeps that terminal's `PATH`. It needs no admin rights. `<release>` is `https://raw.githubusercontent.com/<githubRepo>/<branch>/release`, from `release.json`.
    - **Linux / macOS** (Chrome, Chromium, Vivaldi, Edge, Brave and Firefox):
      ```sh

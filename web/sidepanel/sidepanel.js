@@ -12,7 +12,7 @@ import { createSetup, saveProviderForm, formSnapshot } from './setup.js';
 import { attachModelPicker } from './model-picker.js';
 import { attachSavedModels } from './saved-models.js';
 import { attachHelperSetup } from './helper-setup.js';
-import { bindPanelTheme } from './theme.js';
+import { applySummaryTextSize, bindPanelTheme } from './theme.js';
 import { APP_NAME, DATA_APP_ID } from '../lib/brand.js';
 import { fillLanguageSelect } from '../lib/languages.js';
 import { meetingFolderName } from '../lib/naming.js';
@@ -75,6 +75,10 @@ let shownSessionError = null; // last session error shown as a card (don't repea
 let shownSttError = null;
 
 // ---------- messaging ----------
+
+for (const [id, summarySizeStep] of [['summary-size-down', -1], ['summary-size-up', 1]]) {
+  $(id).addEventListener('click', () => send(MSG.SET_SETTINGS, { summarySizeStep }).catch(showError));
+}
 
 const renderTheme = bindPanelTheme(theme => send(MSG.SET_SETTINGS, { patch: { theme } }), showError);
 
@@ -740,14 +744,14 @@ async function finishSession(session, { gesture = false, clearAfter = false, own
     return !saved.missingRecording;
   }, owner);
 }
-// Restore streamed record-only audio for background transcription.
+// Archive the completed streamed recording for playback, backup and transcription.
 async function keepStreamedRecording(session) {
   const stream = streamedFolders.get(session.id);
   if (!stream) return;
   const { ext } = stream;
   const folder = session.savedFolder || stream.folder;
   if (!session.savedFolder) await send(MSG.SESSION_SAVED, { id: session.id, folder });
-  if (session.source !== SOURCE.TAB_AUDIO || session.recordMode !== 'record-only') return;
+  if (session.source !== SOURCE.TAB_AUDIO) return;
   try {
     const dir = await getSavedDir();
     if (!(await ensureDirPermission(dir, false))) return;
@@ -1048,15 +1052,17 @@ async function ensureDirPermission(dir, request = false) {
 function showFolder(dir) {
   els.saveDirStatus.textContent = `Folder: ${dir.name}.`;
   resultDir = dir;
-  importFromFolder(dir);
 }
 // Meetings already saved in this folder come back into Past sessions (e.g. after a reinstall).
 async function importFromFolder(dir) {
   try {
     if (await dir.queryPermission({ mode: 'read' }) !== 'granted') return;
-    const sessions = await sessionsFromDirectory(dir);
-    if (!sessions.length) return;
-    const r = await send(MSG.IMPORT_SESSIONS, { sessions });
+  // A synced library carries newer edits and deletion records than individual exports.
+  try { if((await (await dir.getFileHandle('meetings.sqlite')).getFile()).size) return true; }
+  catch(e) { if(e.name!=='NotFoundError') throw e; }
+    const sessions = sessionsFromDirectory(dir);
+    const r = {added:0};
+    for await (const session of sessions) r.added += (await send(MSG.IMPORT_SESSIONS, { sessions:[session] })).added;
     if (r?.added) toast(`Past sessions: added ${r.added} meeting${r.added === 1 ? '' : 's'} from the folder`);
   } catch (err) { console.warn('import from folder', err); }
 }
@@ -1071,8 +1077,10 @@ async function chooseOutputDir() {
     throw feedbackError('Choose the folder in the new tab', ['Your browser can’t open the folder picker in the side panel.', 'Press “Choose folder” in the tab that just opened.'], err.message);
   }
   await idbPut('saveDir', dir);
+  chrome.runtime.sendMessage({type:'mt:folder-ready'}).catch(()=>{});
   try { await navigator.storage.persist(); } catch { /* ignore */ }
   showFolder(dir);
+  void importFromFolder(dir);
   announce('Folder chosen.');
   return dir;
 }
@@ -1226,6 +1234,7 @@ function applyState(s) {
   state = { ...state, ...s };
   if (s.settings) state.loaded = true; // saved settings have arrived (setup.js waits for this)
   if (s.settings) {
+    applySummaryTextSize(s.settings.summaryTextSize);
     els.autoSave.checked = s.settings.autoSave === true;
     els.autoSummarize.checked = s.settings.autoSummarize !== false;
     renderChatSettings(s.settings);
@@ -1273,10 +1282,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return false;
 });
 
+function showLibraryStatus(state) {
+  $('folder-library-status').textContent = !state ? '' : state.busy ? 'Syncing '+state.folder+'/meetings.sqlite…' : state.ok
+    ? 'Library saved in '+state.folder+'/meetings.sqlite.'
+    : 'Folder library pending. '+state.error;
+}
+chrome.storage.local.get('folderLibraryStatus').then(r=>showLibraryStatus(r.folderLibraryStatus));
 chrome.storage.onChanged.addListener((changes, area) => {
+  if(area==='local' && changes.folderLibraryStatus)showLibraryStatus(changes.folderLibraryStatus.newValue);
   if (area === 'local' && changes.activeSession) { /* state_update also fires; keep render fresh */ }
   if (area === 'local' && changes.settings) {
     renderTheme(changes.settings.newValue?.theme);
+    applySummaryTextSize(changes.settings.newValue?.summaryTextSize);
   }
 });
 

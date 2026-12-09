@@ -9,20 +9,37 @@
   <script type="module" src="history.js"></script>
 </head>
 <body>
-  <header class="brand"><img class="brand-icon" src="../icons/icon-32.png" width="30" height="30" alt=""><span data-app-name>Ai Leka</span></header>
+  <header class="brand"><img class="brand-icon" src="../icons/icon-32.png" width="30" height="30" alt=""><span data-app-name>Ai Leka</span>
+    <a class="settings-link" data-icon="settings" href="../sidepanel/sidepanel.html?from=history">Settings</a>
+  </header>
   <div id="errors" class="errors"></div>
   <div class="layout">
     <aside>
       <div class="list-heading"><h1>Past sessions</h1><span id="count"></span></div>
       <div class="list-tools" role="group" aria-label="Import and export">
-        <button type="button" id="import-file" data-icon="upload" class="secondary small" title="Add meetings from an “Export all” backup or a meeting’s .json file">Import</button>
+        <button type="button" id="import-file" data-icon="upload" class="secondary small" title="Add meetings from meetings.sqlite, an “Export all” backup or a meeting’s .json file">Import</button>
         <button type="button" id="import-folder" data-icon="folder" class="secondary small" title="Read meetings saved to a folder back into this list">Load from folder</button>
         <button type="button" id="export-all" data-icon="download" class="secondary small" title="Save every meeting here to one backup file">Export all</button>
       </div>
-      <input hidden type="file" id="import-json" accept=".json,application/json" multiple aria-label="Choose a backup or meeting .json file">
+      <input hidden type="file" id="import-json" accept=".sqlite,.json,.jsonl,application/json" multiple aria-label="Choose a backup or meeting .json file">
       <input hidden type="file" id="import-dir" webkitdirectory multiple aria-label="Choose the folder your meetings were saved to">
-      <label class="search"><span aria-hidden="true"></span><input id="search" type="search" aria-label="Search by title, meeting code or participant" placeholder="Search sessions"></label>
+      <label class="search"><span aria-hidden="true"></span><input id="search" type="search" aria-label="Search meetings by date, speaker, title, code, summary or transcript" placeholder="Search meetings"></label>
+      <div class="date-tools">
+        <label for="date-text">Meeting date</label>
+        <div class="date-field">
+          <input type="text" id="date-text" placeholder="yyyy-mm-dd" maxlength="10" spellcheck="false" autocomplete="off" aria-describedby="date-error">
+          <input type="date" id="date-day" min="0001-01-01" max="9999-12-31" tabindex="-1" aria-hidden="true">
+          <button type="button" id="open-date" aria-label="Choose meeting date" title="Choose meeting date">
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
+          </button>
+        </div>
+        <button type="button" id="clear-date" class="secondary small" hidden>Clear date</button>
+        <small id="date-error" aria-live="polite" hidden>Enter a valid date as yyyy-mm-dd.</small>
+      </div>
       <nav aria-label="Past sessions" id="sessions"></nav>
+      <button type="button" id="more-results" class="secondary small" hidden>Show more</button>
+      <div class="library-tools"><button type="button" id="connect-library" class="secondary small">Connect device library</button>
+      <small id="library-status" role="status"></small></div>
     </aside>
     <main>
       <button type="button" class="secondary small back" id="back">← Past sessions</button>

@@ -1,16 +1,17 @@
 import { MSG, SOURCE, DEFAULT_SETTINGS, PROVIDER_DEFAULTS } from '../lib/types.js';
 import { APP_NAME, APP_FOLDER } from '../lib/brand.js';
-import { getRecording, putRecording, recordingBytes } from '../lib/recordings.js';
+import { getRecording, putRecording, recordingBytes, hasRecording as hasStoredRecording } from '../lib/recordings.js';
+import { segmentStartMs } from '../lib/captions.js';
 import { createFeedback, feedbackError } from '../sidepanel/feedback.js';
 import { fillTemplateSelect } from '../templates/picker.js';
 import { applyIcons, icon } from '../sidepanel/icons.js';
-import { applyTheme } from '../sidepanel/theme.js';
+import { applySummaryTextSize, applyTheme } from '../sidepanel/theme.js';
 import { toGoogleChat } from '../lib/chat-format.js';
 import { meetingTitleText } from '../lib/naming.js';
 import { speakersOf, stepsForFixes, countTerm, fixedPieces } from '../lib/corrections.js';
 import { fillLanguageSelect, languageLabel } from '../lib/languages.js';
 import { profileText, settingsAiText } from '../lib/ai-profiles.js';
-import { sessionsFromFiles, sessionsFromDirectory, sessionsFromJsonFiles, backupFile } from '../lib/saved-sessions.js';
+import { sessionsFromFiles, sessionsFromDirectory, sessionsFromJsonFiles } from '../lib/saved-sessions.js';
 // set a button's text and keep its icon
 const label = (el, text) => { el.textContent = text; applyIcons(el.parentElement || document); };
 // the copy button keeps a small caret when it opens the format menu
@@ -23,9 +24,9 @@ const mobile = matchMedia('(max-width: 720px)');
 const announce = text => { $('announce').textContent = text; };
 const fb = createFeedback({ errorsEl: $('errors'), announce });
 const bind = (button, fn) => button.addEventListener('click', () => fb.act(button, fn));
-const participantIndex = new Map();
+let nextPage = null, searchTimer, visibleLimit = 25;
 let rows = [], selected = '', current = null, hasAudio = false, view = 'summary';
-let request = 0, listRequest = 0, deleteTimer, armedId, ingesting = '', indexing = false;
+let request = 0, listRequest = 0, deleteTimer, armedId, ingesting = '';
 const showDownloads = new Set(); // sessions whose saved folder couldn't be opened: offer downloads instead
 let settings = null;              // for the summary templates
 const templateChoice = new Map(); // session id -> template picked here (else the one it was summarized with)
@@ -68,9 +69,9 @@ function busy(s) {
 }
 function list() {
   const { session: focused, editSession: focusedEdit } = document.activeElement.dataset;
-  const filter = $('search').value.trim().toLocaleLowerCase();
-  const visible = rows.filter(s => [title(s), s.meetingCode, ...(s.participants || participantIndex.get(s.id) || [])].join(' ').toLocaleLowerCase().includes(filter));
-  $('count').textContent = visible.length;
+  const visible = rows;
+  $('count').textContent = visible.length + (nextPage ? '+' : '');
+  $('more-results').hidden = !nextPage;
   const entries = visible.map(s => {
     const row = el('div', null, 'session-row');
     const heading = el('div', null, 'session-heading');
@@ -87,6 +88,7 @@ function list() {
     pen.addEventListener('click', () => openSessionEditor(s));
     heading.append(b, pen);
     row.append(heading, el('small', timing(s)));
+    if (s.excerpt) row.append(el('small', s.excerpt, 'search-excerpt'));
     const badges = el('span', null, 'badges');
     for (const label of [s.hasSummary && 'Summary', s.segmentCount && 'Transcript ' + s.segmentCount, s.hasRecording && 'Audio', status(s)]) {
       if (label) badges.append(el('span', label, 'badge'));
@@ -104,7 +106,7 @@ function list() {
     });
     return row;
   });
-  $('sessions').replaceChildren(...(entries.length ? entries : [el('p', rows.length ? 'No meetings match your search.' : `No meetings yet. Start one from the ${APP_NAME} panel on your Google Meet or Teams tab; it shows up here when it ends. Have a backup or a saved folder? Press “Import” or “Load from folder”.`, 'empty')]));
+  $('sessions').replaceChildren(...(entries.length ? entries : [el('p', ($('search').value || $('date-day').value) ? 'No meetings match this search.' : `No meetings yet. Start one from the ${APP_NAME} panel on your Google Meet or Teams tab; it shows up here when it ends. Have a backup or a saved folder? Press “Import” or “Load from folder”.`, 'empty')]));
   if (focused) $('sessions').querySelector(`[data-session="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   if (focusedEdit) focusSessionEditorButton(focusedEdit);
 }
@@ -156,22 +158,6 @@ $('session-form').addEventListener('submit', async event => {
     if (dialog.open) (rename ? $('folder-name') : $('session-name')).focus();
   }
 });
-// Older list rows omit participants. Fetch missing names only while searching.
-async function indexNames() {
-  if (indexing) return;
-  indexing = true;
-  try {
-    for (const row of rows) {
-      if (!$('search').value.trim()) break;
-      if (!row.participants && !participantIndex.has(row.id)) {
-        const { session } = await send(MSG.GET_SESSION, { id: row.id });
-        participantIndex.set(row.id, session?.participants || []);
-        list();
-      }
-    }
-  } catch (err) { fb.showError(err); }
-  finally { indexing = false; }
-}
 function hashId() {
   try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; }
 }
@@ -186,6 +172,7 @@ async function openSession(id, focus = false) {
     editing = null; closeNames();
   }
   selected = id;
+  document.querySelector('.settings-link').hash = location.hash;
   document.body.classList.toggle('detail', Boolean(hashId() && id));
   $('placeholder').hidden = !article.hidden;
   $('placeholder').textContent = id ? 'Loading meeting…' : 'Pick a meeting to see its summary and transcript.';
@@ -196,26 +183,34 @@ async function openSession(id, focus = false) {
   if (!session) throw feedbackError('Session unavailable', ['Choose another session from the list.']);
   if (!current) view = session.summary ? 'summary' : session.cleaned ? 'cleaned' : 'transcript';
   current = session; hasAudio = hasRecording;
-  participantIndex.set(id, session.participants || []);
   article.hidden = false; $('placeholder').hidden = true;
   render();
   if (focus) $('title').focus();
 }
 function selectedFromLocation() {
   const id = hashId();
-  if (rows.some(row => row.id === id)) return id;
-  if (id) history.replaceState(null, '', location.pathname + location.search);
+  if (id) return id;
   return mobile.matches ? '' : rows[0]?.id || '';
 }
-async function refresh(changed = null) {
+async function refresh(changed = null, append = false) {
   const version = ++listRequest;
-  const result = await send(MSG.LIST_SESSIONS);
+  const options = { text: $('search').value.trim(), filter: 'day', day: $('date-day').value, excerpts:true };
+  if (append) { options.before = nextPage; visibleLimit += 25; }
+  else options.limit = Math.min(visibleLimit,100);
+  const result = await send(MSG.LIST_SESSIONS, { options });
+  while (!append && result.next && result.sessions.length < visibleLimit && version === listRequest) {
+    const page = await send(MSG.LIST_SESSIONS, {options: {...options,before:result.next,limit:Math.min(100,visibleLimit-result.sessions.length)}});
+    result.sessions.push(...page.sessions);
+    result.next = page.next;
+  }
   if (version !== listRequest) return;
-  rows = result.sessions;
+  rows = append ? rows.concat(result.sessions) : result.sessions;
+  nextPage = result.next;
+  if (append) { list(); return; }
   const id = selectedFromLocation();
   if (!changed || !current || selected !== id || changed.has(id)) await openSession(id);
   else list();
-  if ($('search').value.trim()) await indexNames();
+
 }
 // Text with the user's word fixes highlighted (and their note on hover).
 function fixed(text) {
@@ -256,7 +251,7 @@ function markdown(text) {
   return fragment;
 }
 function stamp(ms) {
-  const sec = Math.floor(ms / 1000);
+  const sec = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
   return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
 }
 // ---------- corrections ----------
@@ -282,7 +277,8 @@ function editor(body) {
   nameList();
   viewLines().forEach((line, i) => {
     const row = el('div', null, 'edit-line');
-    row.append(Number.isFinite(line.startMs) ? el('time', stamp(line.startMs)) : el('span'));
+    const when = segmentStartMs(line, current.startedAt);
+    row.append(Number.isFinite(when) ? el('time', stamp(when)) : el('span'));
     const who = el('input'); who.value = line.speaker || ''; who.setAttribute('list', 'speaker-names'); who.dataset.part = 'speaker';
     who.setAttribute('aria-label', `Speaker, line ${i + 1}`); who.autocomplete = 'off';
     const text = el('textarea'); text.value = line.text || ''; text.dataset.part = 'text'; text.rows = 1;
@@ -381,6 +377,7 @@ function openNames() {
 
 function content() {
   const body0 = $('content');
+  body0.classList.toggle('summary-reading', view === 'summary');
   closeCopyMenu();
   if (editing) {
     if (body0.dataset.editing !== `${editing.id}:${editing.view}`) editor(body0);
@@ -427,7 +424,8 @@ function content() {
   else if (!summary && segments?.length) {
     for (const s of segments) {
       const p = el('p');
-      if (Number.isFinite(s.startMs)) p.append(el('time', stamp(s.startMs)));
+      const when = segmentStartMs(s, current.startedAt);
+      if (Number.isFinite(when)) p.append(el('time', stamp(when)));
       p.append(el('strong', (s.speaker || 'Unknown') + ': '), ...fixed(s.text || '')); body.append(p);
     }
   } else if (text) { const p = el('p'); p.append(...fixed(text)); body.append(p); }
@@ -709,7 +707,7 @@ bind($('delete'), async () => {
   disarm();
   const filesNote = await deleteSavedFiles(current, armedMode); // first: a failure keeps the session
   await send(MSG.DELETE_SESSION, { id });
-  participantIndex.delete(id);
+
   await refresh();
   fb.toast(filesNote ? `Session deleted · ${filesNote}` : 'Session deleted');
 });
@@ -878,7 +876,65 @@ bind($('back'), async () => {
   history.pushState(null, '', location.pathname + location.search);
   await openSession(''); $('search').focus(); return false;
 });
-$('search').addEventListener('input', () => { list(); void indexNames(); });
+function searchChanged() {
+  clearTimeout(searchTimer);
+  visibleLimit = 25;
+  listRequest++;
+  $('more-results').hidden = true;
+  history.replaceState(null,'',location.pathname);
+  searchTimer=setTimeout(()=>refresh().catch(fb.showError),45);
+}
+$('search').addEventListener('input',searchChanged);
+// Native date editors localize their visible order. Share the calendar's ISO value with the text field.
+const dateText = $('date-text'), calendar = $('date-day');
+function dateChanged() {
+  dateText.value = calendar.value;
+  dateText.removeAttribute('aria-invalid');
+  $('date-error').hidden = true;
+  $('clear-date').hidden = !calendar.value;
+  searchChanged();
+}
+calendar.addEventListener('input', dateChanged);
+$('open-date').addEventListener('click', () => calendar.showPicker());
+dateText.addEventListener('input', () => {
+  const previous = calendar.value;
+  const typed = dateText.value;
+  calendar.value = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(typed) ? typed : '';
+  if (!typed || calendar.value === typed) {
+    dateChanged();
+  } else {
+    calendar.value = previous;
+    $('clear-date').hidden = false;
+    $('date-error').hidden = true;
+    dateText.removeAttribute('aria-invalid');
+  }
+});
+dateText.addEventListener('blur', () => {
+  if (dateText.value !== calendar.value) {
+    dateText.setAttribute('aria-invalid', 'true');
+    $('date-error').hidden = false;
+  }
+});
+$('clear-date').addEventListener('click', () => {
+  calendar.value = '';
+  dateChanged();
+  dateText.focus();
+});
+bind($('more-results'),()=>refresh(null,true));
+async function libraryStatus(connect=false) {
+  const result=await send('mt:library-status',{connect});
+  $('connect-library').hidden=result.enabled;
+  $('library-status').textContent=result.enabled
+    ? result.issue ? 'Device library unavailable. '+result.issue : result.pending ? result.pending+' items waiting to save on disk.' : 'Saved in this device’s library.'
+    : 'Connect the helper to keep meetings and audio through reinstall.';
+  const {folderLibraryStatus:folder}=await api.storage.local.get('folderLibraryStatus');
+  if(folder && !result.pending) $('library-status').textContent=folder.busy ? 'Syncing '+folder.folder+'/meetings.sqlite…' : folder.ok
+    ? 'Library saved in '+folder.folder+'/meetings.sqlite.'
+    : 'Folder library pending. '+folder.error;
+  if(result.enabled && result.pending) setTimeout(()=>libraryStatus().catch(fb.showError),5000);
+}
+bind($('connect-library'),async()=>{await libraryStatus(true);await refresh();});
+libraryStatus().catch(fb.showError);
 const navigate = () => openSession(selectedFromLocation()).catch(fb.showError);
 window.addEventListener('hashchange', navigate);
 mobile.addEventListener('change', navigate);
@@ -887,7 +943,7 @@ api.runtime.onMessage.addListener(msg => {
   if (msg.type !== MSG.SESSIONS_CHANGED && msg.type !== MSG.STATE_UPDATE) return;
   // STATE_UPDATE fires on every live caption: refresh for it at most every 2 s
   const id = msg.id || msg.state?.session?.id;
-  if (id) { pending.add(id); participantIndex.delete(id); }
+  if (id) { pending.add(id); }
   else all = true;
   if (!timer) timer = setTimeout(() => {
     const changed = all ? null : pending;
@@ -902,18 +958,29 @@ for (const id of ['template', 'summary-lang', 'summary-ai']) $(id).addEventListe
 function useSettings(saved) {
   settings = { ...DEFAULT_SETTINGS, ...saved };
   applyTheme(settings.theme);
+  applySummaryTextSize(settings.summaryTextSize);
   if (current) render();
 }
 api.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.folderLibraryStatus) libraryStatus().catch(fb.showError);
   if (area === 'local' && changes.settings) useSettings(changes.settings.newValue);
 });
 // ---- Past sessions from the output folder (after a reinstall the browser's copy is gone) ----
+async function restoreFolderAudio(session,file) {
+  if(await hasStoredRecording(session.id)) return;
+  const ext=file.name.split('.').pop();
+  await putRecording(session.id,await file.arrayBuffer(),{...session.recording,ext,mime:file.type || 'audio/'+ext,origin:'import'});
+}
 async function importFound(sessions, quiet, from = 'the folder') {
-  if (!sessions.length) {
+  let added=0,found=0;
+  for await (const session of sessions) {
+    found++;
+    added+=(await send(MSG.IMPORT_SESSIONS,{sessions:[session]})).added;
+  }
+  if (!found) {
     if (!quiet) throw feedbackError(`No ${APP_NAME} meetings found in ${from}`, from === 'the folder' ? [`Pick the folder you chose for saving (or the ${APP_FOLDER} folder in Downloads).`] : ['Pick an “Export all” backup, or a meeting’s transcript.json.']);
     return;
   }
-  const { added } = await send(MSG.IMPORT_SESSIONS, { sessions });
   if (added) { fb.toast(`Added ${added} meeting${added === 1 ? '' : 's'} from ${from}`); await refresh(); }
   else if (!quiet) fb.toast(`Every meeting in ${from} is already here`);
 }
@@ -921,32 +988,49 @@ bind($('import-file'), async () => { $('import-json').value = ''; $('import-json
 $('import-json').addEventListener('change', () => fb.act($('import-file'), async () => {
   const files = $('import-json').files;
   if (!files?.length) return false;
-  await importFound(await sessionsFromJsonFiles(files), false, files.length === 1 ? 'that file' : 'those files');
+  for(const file of files) {
+    if(file.name.toLowerCase().endsWith('.sqlite')) {
+      const {folderRequest,importFolderFile}=await import('../lib/library-port.js');
+      await folderRequest({action:'folder-generation'});
+      await send('mt:library-status',{connect:true});
+      await send('mt:library-wake');
+      const result=await importFolderFile(file);
+      await send('mt:folder-merged');
+      fb.toast(result.imported?'Merged the SQLite meeting library.':'This library is already up to date.');
+      await refresh();
+    } else if(file.name.toLowerCase().endsWith('.jsonl')) {
+      const {restoreLibrary}=await import('../lib/library-backup.js');
+      const count=await restoreLibrary(file,send); fb.toast('Read '+count+' meetings from backup.');await refresh();
+    } else await importFound(sessionsFromJsonFiles([file]),false,file.name);
+  }
 }));
 bind($('export-all'), async () => {
-  const { sessions: list } = await send(MSG.LIST_SESSIONS);
-  if (!list.length) throw feedbackError('Nothing to export yet', ['Past sessions is empty.']);
-  const sessions = [];
-  for (const row of list) { try { sessions.push((await send(MSG.GET_SESSION, { id: row.id })).session); } catch { /* deleted meanwhile */ } }
-  const done = sessions.filter((s) => s && s.status !== 'recording'); // a meeting still recording isn't finished
-  const { filename, text } = backupFile(done);
-  const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = filename; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  fb.toast(`Exported ${done.length} meeting${done.length === 1 ? '' : 's'} (audio not included)`);
+  const {exportLibrary}=await import('../lib/library-backup.js');
+  const count=await exportLibrary(send);
+  fb.toast('Exported '+count+' meetings with their available audio.');
 });
 bind($('import-folder'), async () => { $('import-dir').value = ''; $('import-dir').click(); return false; });
 $('import-dir').addEventListener('change', () => fb.act($('import-folder'), async () => {
   const files = $('import-dir').files;
   if (!files?.length) return;
-  await importFound(await sessionsFromFiles(files), false);
+  await importFound(sessionsFromFiles(files,restoreFolderAudio), false);
 }));
 // Chrome keeps the chosen output folder: when it is already allowed, read it back quietly.
 async function importSavedFolder() {
   if (!('showDirectoryPicker' in window)) return; // Firefox saves through downloads: no folder handle
   const dir = await savedDirectory().catch(() => null);
   if (!dir || await dir.queryPermission({ mode: 'read' }) !== 'granted') return;
-  await importFound(await sessionsFromDirectory(dir), true);
+  // A synced library carries newer edits and deletion records than individual exports.
+  try { if((await (await dir.getFileHandle('meetings.sqlite')).getFile()).size) return true; }
+  catch(e) { if(e.name!=='NotFoundError') throw e; }
+  await importFound(sessionsFromDirectory(dir,restoreFolderAudio), true);
+  return true;
 }
 api.storage.local.get('settings').then(({ settings: saved }) => { if (!settings) useSettings(saved); }).catch(fb.showError);
-refresh().then(importSavedFolder).catch(fb.showError);
+refresh().then(async()=>{
+  // Previously saved folders need one scan when upgrading the archive.
+  if(!(await api.storage.local.get('historyFolderMigrated')).historyFolderMigrated) {
+    if(await importSavedFolder()) await api.storage.local.set({historyFolderMigrated:true});
+  }
+}).catch(fb.showError);
 applyIcons();

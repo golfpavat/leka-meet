@@ -118,10 +118,17 @@ body {
 .field.checkbox > .hint { grid-column: 1; margin: 0; }
 .field.checkbox > label { grid-column: 1; grid-row: 1; margin: 0; padding-block: 0.15rem; font-weight: 500; cursor: pointer; }
 
+.summary-size-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.size-stepper { display: inline-flex; align-items: center; padding: 2px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg); }
+.size-stepper button.secondary { width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 6px; font-size: 1.2rem; }
+.size-stepper output { min-width: 3.2rem; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+
 fieldset.subfields { border: 1px solid var(--border-soft); border-radius: 8px; margin: 0.5rem 0 1rem; padding: 0.75rem; }
 fieldset.subfields > legend { padding-inline: 0.4rem; font-weight: 600; }
 
 input, select, textarea, button { font: inherit; }
+/* Native dropdown panels keep their own colours, so theme their options and group labels. */
+select option, select optgroup { color: var(--fg); background: var(--bg); }
 
 input[type="text"], input[type="password"], input[type="url"], select {
   width: 100%;
@@ -243,6 +250,7 @@ input:hover, select:hover { border-color: var(--fg); }
   overflow-wrap: anywhere;
 }
 .transcript.small { max-block-size: 24vh; font-size: 0.9rem; }
+#summary { font-size: var(--summary-text-size, 1.125rem); }
 .transcript:empty::before { content: "Nothing yet."; color: var(--muted); }
 .turn { margin: 0 0 0.5rem; }
 .turn .speaker { font-weight: 700; }

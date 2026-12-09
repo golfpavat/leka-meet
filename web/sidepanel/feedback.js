@@ -42,7 +42,7 @@ const RULES = [
   [/native messaging host is forbidden/i, `The helper doesn't allow this copy of ${APP_NAME}`,
     ['Under AI provider, open Set up the helper and run its command. It adds this copy’s ID.', 'Quit the browser completely and open it again.']],
   [/Native host has exited|Failed to start native messaging host|communicating with the native messaging host/i, "The helper didn't start",
-    ['Check that Node.js 18 or newer is installed.', 'Run the command under Set up the helper again, then reopen the browser.']],
+    ['Check that Bun is installed.', 'Run the command under Set up the helper again, then reopen the browser.']],
   [/native messaging host|native host|nativeMessaging|native application/i, 'Local CLI helper not installed',
     ['Under AI provider, open Set up the helper and follow its steps.', 'Quit the browser completely and open it again.']],
   [/offscreen|audio pipeline/i, "The recorder didn't start", ['Reload the extension, then press Start again.']],

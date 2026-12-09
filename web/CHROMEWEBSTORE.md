@@ -1,6 +1,6 @@
 # Chrome Web Store listing for Ai Leka
 
-> Last updated: 2026-12-09 · Version 0.2.24
+> Last updated: 2026-12-09 · Version 0.2.27
 > Copy each field into the Chrome Web Store Developer Dashboard. Firefox's listing is in `web-firefox/AMO.md`.
 
 ## Store listing tab
@@ -19,7 +19,7 @@ WHAT IT DOES
 • Read live captions with speaker names on Meet or Teams, without an AI key. Recover missed speech from available Teams transcript history. On Meet, you can also include meeting chat.
 • Or record the meeting tab and your microphone, and turn the speech into text with a speech-to-text service you choose. Transcribe live, or record now and transcribe later.
 • With Auto-summary enabled, get key points, decisions and action items in the background.
-• Past sessions: every meeting (up to 50) in one place, with its transcript and summary. Transcribe or summarize an older recording any time.
+• Past sessions: all retained meetings in one place, with its transcript and summary. Transcribe or summarize an older recording any time.
 • Save each meeting automatically to a folder you pick: transcript (text, subtitles, JSON), cleaned transcript, summary and recording.
 • Compact recordings: 16 kHz WAV, or Opus for files about ten times smaller.
 
@@ -72,7 +72,7 @@ Ai Leka creates speaker-labeled transcripts of Google Meet and Microsoft Teams w
 
 **storage**
 
-Keeps settings, the current meeting, up to 50 past sessions and the provider API keys the user chooses to remember on the device. Keys entered for the browser session can be held in session storage.
+Keeps settings, the current meeting, past sessions and the provider API keys the user chooses to remember on the device. Keys entered for the browser session can be held in session storage.
 
 **scripting**
 
@@ -96,7 +96,7 @@ Reads a tab's address to identify a supported Google Meet or Microsoft Teams cal
 
 **nativeMessaging**
 
-Communicates with the optional Ai Leka helper installed separately by the user. The helper can open a meeting's saved folder, move it to the Trash when the meeting is deleted, and pass meeting text to a user-configured AI command-line tool such as Codex, Claude Code or Gemini CLI for cleanup or summarization.
+Communicates with the optional Ai Leka helper installed separately by the user. When the user connects the device library, the helper keeps a searchable SQLite archive and original recordings on the user’s device across extension reinstalls. Selecting an auto-save folder also saves a complete SQLite snapshot in that folder. Other devices can merge it through the user’s own sync client. Only text and metadata enter the search index. The helper can open a meeting's saved folder, move it to the Trash when the meeting is deleted, and pass meeting text to a user-configured AI command-line tool such as Codex, Claude Code or Gemini CLI for cleanup or summarization.
 
 **alarms**
 

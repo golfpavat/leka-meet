@@ -39,7 +39,7 @@ function Install-Helper {
       $key = Join-Path $root $HostName
       if (Test-Path $key) { Remove-Item -Path $key -Recurse -Force; Write-Host "removed $key" }
     }
-    foreach ($f in 'native-host.js', 'find-extension-ids.js', 'run.cmd', 'chrome.json', 'firefox.json') {
+    foreach ($f in 'native-host.js', 'archive.cjs', 'folder-sync.cjs', 'archive-search.js', 'find-extension-ids.js', 'run.cmd', 'chrome.json', 'firefox.json') {
       $p = Join-Path $dir $f
       if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
     }
@@ -51,12 +51,9 @@ function Install-Helper {
   $bad = @($Ids | Where-Object { $_ -cnotmatch '^[a-p]{32}$' -and $_ -notmatch '^([a-z0-9._-]*@[a-z0-9._-]+|\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\})$' })
   if ($bad.Count) { throw "Not an extension ID: $($bad -join ', '). A Chrome ID is 32 letters a-p (chrome://extensions, Developer mode)." }
 
-  $node = Get-Command node.exe -ErrorAction SilentlyContinue
-  if (-not $node) { throw "Node.js was not found. Install Node.js 18 or newer (https://nodejs.org), then run this again.`n  Install it with: winget install OpenJS.NodeJS.LTS" }
-  $nodeBin = $node.Source
-  $nodeVer = "$(& $nodeBin --version 2>$null)"
-  if ($nodeVer -notmatch '^v(\d+)') { throw "Node.js ($nodeBin) didn't start. Install Node.js 18 or newer again, then run this again.`n  Install it with: winget install OpenJS.NodeJS.LTS" }
-  if ([int]$Matches[1] -lt 18) { throw "Node.js $nodeVer is too old. Install Node.js 18 or newer, then run this again.`n  Install it with: winget install OpenJS.NodeJS.LTS" }
+  $bun = Get-Command bun.exe -ErrorAction SilentlyContinue
+  if (-not $bun) { throw "Install Bun from https://bun.com and run this installer again." }
+  $bunBin = $bun.Source
 
   # the helper's files: built into this script, or next to it (zip)
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -67,19 +64,24 @@ function Install-Helper {
     $src = if ($Here) { Join-Path $Here 'Leka_Meet-native-host.js' } else { '' }
     if (-not $src -or -not (Test-Path -LiteralPath $src)) { throw 'Run this from the unzipped helper folder, or use the one-line installer.' }
     Copy-Item -LiteralPath $src -Destination (Join-Path $dir 'native-host.js') -Force
+    $search = Join-Path $Here 'archive-search.js'
+    if (-not (Test-Path -LiteralPath $search)) { $search = Join-Path $Here '../lib/archive-search.js' }
+    Copy-Item -LiteralPath $search -Destination (Join-Path $dir 'archive-search.js') -Force
+    Copy-Item -LiteralPath (Join-Path $Here 'folder-sync.cjs') -Destination (Join-Path $dir 'folder-sync.cjs') -Force
+    Copy-Item -LiteralPath (Join-Path $Here 'archive.cjs') -Destination (Join-Path $dir 'archive.cjs') -Force
     Copy-Item -LiteralPath (Join-Path $Here 'find-extension-ids.js') -Destination $finder -Force
   }
-  foreach ($f in 'native-host.js', 'find-extension-ids.js') { try { Unblock-File -LiteralPath (Join-Path $dir $f) } catch { } }
+  foreach ($f in 'native-host.js', 'archive.cjs', 'folder-sync.cjs', 'archive-search.js', 'find-extension-ids.js') { try { Unblock-File -LiteralPath (Join-Path $dir $f) } catch { } }
 
-  # Launcher: Windows can't start a .js file. It names node by its full path (written with
+  # Launcher: Windows can't start a .js file. It names Bun by its full path (written with
   # %LOCALAPPDATA% etc. where it can, so a user name with any letters works in cmd).
-  $nodeForCmd = $nodeBin
+  $bunForCmd = $bunBin
   foreach ($v in 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE') {
     $val = [Environment]::GetEnvironmentVariable($v)
-    if ($val -and $nodeForCmd.StartsWith($val, [StringComparison]::OrdinalIgnoreCase)) { $nodeForCmd = "%$v%" + $nodeForCmd.Substring($val.Length); break }
+    if ($val -and $bunForCmd.StartsWith($val, [StringComparison]::OrdinalIgnoreCase)) { $bunForCmd = "%$v%" + $bunForCmd.Substring($val.Length); break }
   }
   $wrapper = Join-Path $dir 'run.cmd'
-  $lines = @('@echo off', 'setlocal', "set `"PATH=$(Split-Path -Parent $nodeForCmd);%USERPROFILE%\.local\bin;%PATH%`"", "`"$nodeForCmd`" `"%~dp0native-host.js`" %*")
+  $lines = @('@echo off', 'setlocal', "set `"PATH=$(Split-Path -Parent $bunForCmd);%USERPROFILE%\.local\bin;%PATH%`"", "`"$bunForCmd`" `"%~dp0native-host.js`" %*")
   $oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
   [IO.File]::WriteAllText($wrapper, ($lines -join "`r`n") + "`r`n", $oem)
 
@@ -94,7 +96,7 @@ function Install-Helper {
   $found = @()
   if ($roots.Count) {
     try {
-      $out = "$(& $nodeBin $finder --host $HostName @roots 2>$null)"
+      $out = "$(& $bunBin $finder --host $HostName @roots 2>$null)"
       $found = @($out.Trim() -split '\s+' | Where-Object { $_ })
     } catch { }
   }

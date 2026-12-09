@@ -185,9 +185,18 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
     window.scrollTo(0, 0);
     $('open-settings').focus();
   }
-  $('open-settings').addEventListener('click', () => (settingsOpen() ? closeSettings() : openSettings()));
-  $('close-settings').addEventListener('click', closeSettings);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && settingsOpen() && !e.defaultPrevented) closeSettings(); });
+  const fromHistory = new URLSearchParams(location.search).get('from') === 'history';
+  function leaveSettings() {
+    if (!fromHistory) return closeSettings();
+    const sessions = new URL('../history/history.html', location.href);
+    if (history.length > 1 && document.referrer.split(/[?#]/)[0] === sessions.href) history.back();
+    else location.replace(sessions.href + location.hash);
+  }
+  if (fromHistory) openSettings();
+
+  $('open-settings').addEventListener('click', () => (settingsOpen() ? leaveSettings() : openSettings()));
+  $('close-settings').addEventListener('click', leaveSettings);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && settingsOpen() && !e.defaultPrevented) leaveSettings(); });
 
   applyIcons();
   refreshTarget();

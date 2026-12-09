@@ -18,6 +18,20 @@ function isGrowthOf(prev, next) {
   return tail.length > 8 && b.startsWith(tail.slice(0, 8));
 }
 
+// Live captions store the clock time a line finished (endMs); audio transcription
+// stores an offset from the start (startMs). Return elapsed ms for display/export.
+export function segmentStartMs(segment, startedAt) {
+  if (!segment) return 0;
+  const start = Number(segment.startMs) || 0;
+  if (Number.isFinite(start) && start > 0) return start;
+  const end = Number(segment.endMs) || 0;
+  const history = Number(segment.historyAt) || 0;
+  const clock = Number.isFinite(end) && end > 1e12 ? end : Number.isFinite(history) && history > 1e12 ? history : 0;
+  const t0 = Date.parse(startedAt);
+  if (clock && Number.isFinite(t0)) return Math.max(0, clock - t0);
+  return Number.isFinite(start) ? Math.max(0, start) : 0;
+}
+
 export function mergeCaptionEvent(session, event) {
   const segments = Array.isArray(session.segments) ? session.segments.slice() : [];
   const speaker = norm(event.speaker) || 'Unknown';

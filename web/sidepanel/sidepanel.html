@@ -162,6 +162,14 @@
           <input id="theme-system" type="checkbox" role="switch" checked>
           <label for="theme-system">Follow system theme</label>
         </div>
+        <div class="field summary-size-field" role="group" aria-labelledby="summary-size-label">
+          <span id="summary-size-label">Summary text size</span>
+          <div class="size-stepper">
+            <button type="button" id="summary-size-down" class="secondary" aria-label="Decrease summary text size" disabled>−</button>
+            <output id="summary-text-size" aria-labelledby="summary-size-label">18 px</output>
+            <button type="button" id="summary-size-up" class="secondary" aria-label="Increase summary text size" disabled>+</button>
+          </div>
+        </div>
       </section>
 
       <section id="settings-transcription" aria-labelledby="rec-heading" class="card">
@@ -286,7 +294,7 @@
       <details id="helper-setup" class="helper-setup">
       <summary>Set up the helper</summary>
       <ol>
-      <li>Install Node.js 18 or newer:
+      <li>Install Bun:
       <span class="copy-line"><code id="node-command"></code><button type="button" id="copy-node-command" class="secondary small">Copy</button></span>
       Then sign in to the command-line tool you want to use.</li>
       <li><span id="helper-where">Open a terminal</span> and run:
@@ -374,8 +382,7 @@
       <section id="settings-saving" aria-labelledby="save-heading" class="card">
         <h2 id="save-heading">Saving</h2>
         <p class="hint">
-          Pick a folder once. Each meeting is saved there in its own folder: the transcript, the recording,
-          the cleaned transcript and the summary. If Chrome asks to allow the folder again, press <strong>Save now</strong>.
+          Each meeting has its own folder. With the helper installed, the selected folder also holds <strong>meetings.sqlite</strong> with your full meeting history and recordings.
         </p>
         <div class="field checkbox">
           <input id="auto-save" name="autoSave" type="checkbox" role="switch">
@@ -390,6 +397,7 @@
           <button type="button" id="choose-dir" data-icon="folder" class="secondary">Choose folder</button>
           <button type="button" id="save-now" data-icon="download" class="secondary">Save now</button>
         </div>
+        <p id="folder-library-status" class="hint" role="status"></p>
         <p id="save-dir-status" class="hint" role="status" aria-live="polite"></p>
       </section>
       <p class="settings-foot"><button type="button" id="rerun-setup" class="link-button">Run the setup again</button></p>

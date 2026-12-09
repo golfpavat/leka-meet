@@ -1,70 +1,110 @@
-// Recorded audio, kept per session in IndexedDB (not chrome.storage) so the
-// session archive stays small and past meetings can be transcribed later.
-// Shared by the service worker and extension pages (same origin, same DB).
-//   DB 'leka-meet-recordings' / store 'wav': key = session id,
-//   value = { audio: ArrayBuffer, mime, ext, sampleRate, durationMs, at, origin }
-// origin: 'recorder' (captured by the extension) | 'file' (loaded from disk by the user).
-
-const DB = 'leka-meet-recordings';
-const STORE = 'wav';
-export const KEEP_RECORDINGS = 10; // newest sessions that keep their audio; older audio is pruned
-
+// Keep original audio separately from meeting text and search indexes.
+import { audioInfo, libraryEnabled, libraryRead } from './library-port.js';
+const STORE = 'wav',
+  DIRTY = 'library-writes';
+let opening;
 function open() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function run(mode, fn) {
-  const db = await open();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const req = fn(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(req?.result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+  if (!opening)
+    opening = new Promise((resolve, reject) => {
+      const req = indexedDB.open('leka-meet-recordings', 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+        const dirty = db.createObjectStore(DIRTY);
+        const scan = req.transaction.objectStore(STORE).openKeyCursor();
+        scan.onsuccess = () => {
+          const c = scan.result;
+          if (c) {
+            dirty.put(crypto.randomUUID(), c.key);
+            c.continue();
+          }
+        };
+      };
+      req.onsuccess = () => {
+        req.result.onversionchange = () => {
+          req.result.close();
+          opening = null;
+        };
+        resolve(req.result);
+      };
+      req.onerror = () => {
+        opening = null;
+        reject(req.error);
+      };
     });
-  } finally { db.close(); }
+  return opening;
 }
-
+async function run(stores, mode, fn) {
+  const tx = (await open()).transaction(stores, mode),
+    req = fn(tx);
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+  return req?.result;
+}
 export function recordingBytes(rec) {
   return { bytes: rec?.audio ?? rec?.wav, mime: rec?.mime || 'audio/wav', ext: rec?.ext || 'wav' };
 }
-
-export async function putRecording(sessionId, bytes, meta = {}) {
-  if (!sessionId || !bytes) throw new Error('putRecording: session id and audio bytes required');
-  const audio = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+export async function putRecording(id, bytes, meta = {}) {
+  if (!id || !bytes) throw Error('Session id and audio bytes required');
+  const audio =
+    bytes instanceof ArrayBuffer
+      ? bytes
+      : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const { mime, ext } = recordingBytes(meta);
-  await run('readwrite', (s) => s.put({ audio, mime, ext, sampleRate: meta.sampleRate || 0, durationMs: meta.durationMs || 0, at: Date.now(), origin: meta.origin || 'recorder' }, sessionId));
+  await run([STORE, DIRTY], 'readwrite', (tx) => {
+    tx.objectStore(STORE).put(
+      {
+        audio,
+        mime,
+        ext,
+        sampleRate: meta.sampleRate || 0,
+        durationMs: meta.durationMs || 0,
+        at: Date.now(),
+        origin: meta.origin || 'recorder'
+      },
+      id
+    );
+    tx.objectStore(DIRTY).put(crypto.randomUUID(), id);
+  });
+  (globalThis.browser || chrome).runtime.sendMessage({ type: 'mt:library-wake' }).catch(() => {});
 }
-
-export async function getRecording(sessionId) {
-  if (!sessionId) return null;
-  return (await run('readonly', (s) => s.get(sessionId))) || null;
+export const localRecording = (id) => run(STORE, 'readonly', (tx) => tx.objectStore(STORE).get(id));
+export const pendingAudio = () => run(DIRTY, 'readonly', (tx) => tx.objectStore(DIRTY).getAllKeys(null, 1));
+export const pendingAudioCount = () => run(DIRTY, 'readonly', (tx) => tx.objectStore(DIRTY).count());
+export const audioRevision = (id) => run(DIRTY, 'readonly', (tx) => tx.objectStore(DIRTY).get(id));
+export const ackAudio = (id, rev) =>
+  run(DIRTY, 'readwrite', (tx) => {
+    const store = tx.objectStore(DIRTY),
+      req = store.get(id);
+    req.onsuccess = () => {
+      if (req.result === rev) store.delete(id);
+    };
+  });
+export async function getRecording(id) {
+  if (!id) return null;
+  if (!await libraryEnabled() || await audioRevision(id)) return await localRecording(id) || null;
+  try {
+    const record = await audioInfo(id);
+    return record ? { ...record.meta, audio: (await libraryRead(id,'audio',record)).buffer } : null;
+  } catch(error) {
+    const cached = await localRecording(id);
+    if(cached) return cached;
+    throw error;
+  }
 }
-
-export async function hasRecording(sessionId) {
-  if (!sessionId) return false;
-  return (await run('readonly', (s) => s.count(sessionId))) > 0;
+export async function hasRecording(id) {
+  if (!id) return false;
+  if(await libraryEnabled() && !await audioRevision(id)) {
+    try {return !!await audioInfo(id);} catch { /* show cached audio while the helper is unavailable */ }
+  }
+  return !!await run(STORE,'readonly',tx=>tx.objectStore(STORE).count(id));
 }
-
-export async function deleteRecording(sessionId) {
-  if (!sessionId) return;
-  await run('readwrite', (s) => s.delete(sessionId));
-}
-
-export async function recordingIds() {
-  return (await run('readonly', (s) => s.getAllKeys())) || [];
-}
-
-// Delete every stored recording whose session id is not in keepIds.
-export async function pruneRecordings(keepIds) {
-  const keep = new Set(keepIds);
-  const drop = (await recordingIds()).filter((id) => !keep.has(id));
-  for (const id of drop) await deleteRecording(id);
-  return drop;
+export async function deleteRecording(id) {
+  if (id)
+    await run([STORE, DIRTY], 'readwrite', (tx) => {
+      tx.objectStore(STORE).delete(id);
+      tx.objectStore(DIRTY).delete(id);
+    });
 }

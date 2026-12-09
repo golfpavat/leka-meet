@@ -10,14 +10,14 @@ _Last updated: 2026-12-09. Applies to Ai Leka for Chrome (and other Chromium bro
 |---|---|---|
 | **Meeting captions and Teams transcript history** shown in the meeting tab (speaker names, speech and displayed timestamps) | On your device | To your chosen AI service, to tidy speaker names and write the summary |
 | **Google Meet chat** (when chat capture is enabled) | Message text, sender names and available message times are kept with the meeting transcript | Chat can be included with the text sent to your chosen AI service for a summary |
-| **Meeting audio and your microphone** (Chrome only, and only if you pick the "Microphone + tab audio" source) | On your device, as a recording for the 10 most recent meetings | Live transcription sends audio during the call. Record-only mode sends audio after the meeting if automatic summaries are on, or when you request transcription. |
-| **Transcripts and summaries** | On your device: the current meeting and an archive of up to 50 sessions (Past sessions) | To your chosen AI service, to clean up or summarize them |
+| **Meeting audio and your microphone** (Chrome only, and only if you pick the "Microphone + tab audio" source) | On your device, as an original recording until you delete it | Live transcription sends audio during the call. Record-only mode sends audio after the meeting if automatic summaries are on, or when you request transcription. |
+| **Transcripts and summaries** | On your device: the current meeting and all archived sessions (Past sessions) | To your chosen AI service, to clean up or summarize them |
 | **Meeting details** from recorded sessions, including the tab title, start and end times, Google Meet code when available, and participant names | On your device | Summaries can send the meeting title and participant names along with the transcript |
 | **API keys** you enter | In local extension storage. In Chrome, unticking "Remember key on this device" makes newly entered keys session-only. Use "Clear saved key" to remove a previously saved copy. Keys are never synced | With requests to the configured provider endpoint |
 | **Settings** | On your device | Nowhere |
 | **Saved files** (when you export or use auto-save) | Chrome: the folder you pick. Firefox: Downloads/Ai Leka | Nowhere |
 
-"Your chosen AI service" is whatever you set up: an OpenAI-compatible service, Anthropic Claude, Z.ai GLM, Google Gemini, Groq, a server on your own computer, or an AI command-line tool installed on your computer. Ai Leka adds no other recipients. An installed command-line tool may send meeting text to its own provider using your existing sign-in. Each service handles that data under its own privacy policy.
+"Your chosen AI service" is whatever you set up: an OpenAI-compatible service, Anthropic Claude, Z.ai GLM, Google Gemini, Groq, a server on your own computer, or an AI command-line tool installed on your computer. If you choose a cloud-synced meeting folder, your sync client can send the full library, including recordings, to that provider and people with access to the folder. An installed command-line tool may send meeting text to its own provider using your existing sign-in. Each service handles that data under its own privacy policy.
 
 **Teams transcript recovery.** During a caption session, Ai Leka can read earlier entries that Teams makes available in the meeting's Transcript pane, including speech from before you pressed Start. If Teams closes captions when you return from picture-in-picture, Ai Leka can try to reopen the existing transcript and match its entries to live captions by speaker and text. This uses your access to the meeting. It does not start a Teams recording or Teams transcription.
 
@@ -27,6 +27,7 @@ _Last updated: 2026-12-09. Applies to Ai Leka for Chrome (and other Chromium bro
 
 The Ai Leka helper is a small program you can install separately on your computer. It never connects to the internet. It is used to:
 
+- store and search a local SQLite meeting library when you connect it in Past sessions or use a supported auto-save folder. It stores meeting text, speaker names, dates and original recordings outside the browser profile. A complete meetings.sqlite snapshot is saved alongside your meeting folders and merged on other devices using that folder. Only text and metadata enter the search index;
 - open a meeting's saved folder, or move it to the Trash when you delete the meeting (it looks for the folder by name inside your home folder and requires a matching `leka-meet.json` marker before moving a folder to the Trash);
 - run an AI command-line tool (Codex, Claude Code, Gemini CLI) on your computer, using that tool's own sign-in. Ai Leka never reads that tool's credentials.
 
@@ -44,7 +45,7 @@ The Ai Leka helper is a small program you can install separately on your compute
 
 - Delete a meeting under Past sessions. If its files were saved, they are moved to the Trash (or, with your confirmation, deleted).
 - Remove a key with the key-clearing button in provider settings. Revoke it at your AI service if needed.
-- Removing the extension deletes everything it stored in the browser. Files you saved to disk stay until you delete them.
+- Removing the extension deletes everything it stored in the browser. The connected device library and exported backup files stay on disk. Reconnect the library or import a backup to recover your meetings and recordings. The helper retains deletion records so synced devices can apply them. Remove exported copies and cloud backups separately.
 
 ## Children
 

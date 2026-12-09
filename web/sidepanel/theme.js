@@ -2,12 +2,23 @@
 // 'auto' (or anything else) follows the system via the CSS media query; 'light' and 'dark'
 // override it with the data-theme attribute on <html>.
 import { icon } from './icons.js';
-import { MSG } from '../lib/types.js';
+import { MSG, MIN_SUMMARY_TEXT_SIZE, MAX_SUMMARY_TEXT_SIZE, summaryTextSize } from '../lib/types.js';
 
 export function applyTheme(theme) {
   const root = document.documentElement;
   if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
   else delete root.dataset.theme;
+}
+
+export function applySummaryTextSize(value) {
+  const size = summaryTextSize(value);
+  document.documentElement.style.setProperty('--summary-text-size', (size / 16) + 'rem');
+  const output = document.getElementById('summary-text-size');
+  if (!output) return;
+  const label = size + ' px';
+  if (output.value !== label) output.value = label;
+  document.getElementById('summary-size-down').disabled = size <= MIN_SUMMARY_TEXT_SIZE;
+  document.getElementById('summary-size-up').disabled = size >= MAX_SUMMARY_TEXT_SIZE;
 }
 
 // Both switches and the header shortcut edit the same three-valued preference.

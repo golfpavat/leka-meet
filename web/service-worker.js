@@ -1,10 +1,13 @@
+import { folderLibrary } from './lib/folder-library.js';
+import { meetingLibrary } from './lib/meeting-library.js';
+import { searchFields, searchQuery, matches } from './lib/archive-search.js';
 import { mergeTeamsHistory, matchHistoryForLive, splitTeamsLabel } from './lib/teams-transcript.js';
 import { attachCaptions, finishTranscript } from './lib/attach-captions.js';
 import { meetingSite, canContinueMeeting } from './lib/meeting-sites.js';
 // Service worker: source of truth. MV3 service workers are ephemeral, so ALL
 // durable state lives in chrome.storage; nothing important is kept in globals.
 
-import { MSG, SOURCE, DEFAULT_SETTINGS, PROVIDER_DEFAULTS, NATIVE_HOST_NAME, makeSegment } from './lib/types.js';
+import { MSG, SOURCE, DEFAULT_SETTINGS, PROVIDER_DEFAULTS, NATIVE_HOST_NAME, makeSegment, summaryTextSize } from './lib/types.js';
 import { meetingTitleText } from './lib/naming.js';
 import { createSessionEditor } from './lib/session-edit.js';
 import { APP_NAME } from './lib/brand.js';
@@ -14,11 +17,11 @@ import { cleanSpeakerPrompt, summaryPrompt, parseJsonLoose } from './lib/prompts
 import { applyTemplateChange, resolveTemplate, sanitizeTemplate, LIMITS as TEMPLATE_LIMITS } from './lib/templates.js';
 import { toVTT, toSRT } from './lib/export.js';
 import { encodeWav, bufferToBase64, wavToFloat32, to16k, chunkPcm } from './offscreen/wav.js';
-import { recordingBytes, getRecording, hasRecording, deleteRecording, pruneRecordings, KEEP_RECORDINGS } from './lib/recordings.js';
+import { recordingBytes, getRecording, hasRecording, deleteRecording } from './lib/recordings.js';
 import { languageName, isLanguage } from './lib/languages.js';
 import { upsertProfile, resolveAi, profileKeySlot } from './lib/ai-profiles.js';
 import { reapplyTerms, correctionsForPrompt } from './lib/corrections.js';
-import { readSavedSession, mergeIntoArchive } from './lib/saved-sessions.js';
+import { readSavedSession } from './lib/saved-sessions.js';
 import { listModels, modelsFor } from './lib/models.js';
 import { mergeChat, chatForPrompt, chatText, withChat } from './lib/chat.js';
 
@@ -171,12 +174,8 @@ async function stopSession(id, endedAt = new Date().toISOString()) {
     delete segment.liveKeys;
     delete segment.liveReplay;
   }
-  // archive (newest first); the archive copy never holds the WAV itself
-  const sessions = (await getArchive()).filter((x) => x.id !== session.id);
-  sessions.unshift(archivable(session));
-  await chrome.storage.local.set({ [STORAGE_KEYS.SESSIONS]: sessions.slice(0, MAX_ARCHIVE), [STORAGE_KEYS.ACTIVE_SESSION]: session });
-  // audio is kept for the newest meetings only (this one included)
-  pruneRecordings(sessions.slice(0, KEEP_RECORDINGS).map((x) => x.id)).catch((err) => console.warn('prune recordings', err));
+  await library.put(archivable(session));
+  await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: session });
   await broadcastState();
   broadcastSessionsChanged(session.id);
   // summarize etc. in the background; not awaited (this runs inside serial())
@@ -186,12 +185,8 @@ async function stopSession(id, endedAt = new Date().toISOString()) {
 
 // ---------- session archive (past sessions), addressed by id ----------
 
-const MAX_ARCHIVE = 50;
-
-async function getArchive() {
-  const { [STORAGE_KEYS.SESSIONS]: sessions } = await chrome.storage.local.get(STORAGE_KEYS.SESSIONS);
-  return Array.isArray(sessions) ? sessions : [];
-}
+const library = meetingLibrary(chrome, STORAGE_KEYS.SESSIONS, sessionRow, () => folderSync.schedule());
+const folderSync = folderLibrary(chrome,library,() => broadcastSessionsChanged());
 
 // Archive copy: no merge state, no WAV bytes (those live in IndexedDB).
 function archivable(session) {
@@ -206,8 +201,8 @@ function archivable(session) {
 async function loadSession(id) {
   if (!id) return null;
   const active = await getActiveSession();
-  if (active?.id === id) return active;
-  return (await getArchive()).find((x) => x.id === id) || null;
+  if (active?.id === id && active.status === 'recording') return active;
+  return await library.load(id) || null;
 }
 
 function broadcastSessionsChanged(id) {
@@ -219,15 +214,11 @@ function broadcastSessionsChanged(id) {
 function updateSession(id, mutate) {
   return serial(async () => {
     const active = await getActiveSession();
-    const archive = await getArchive();
-    const idx = archive.findIndex((x) => x.id === id);
-    const target = active?.id === id ? active : (idx >= 0 ? archive[idx] : null);
+    const target = active?.id === id && active.status === 'recording' ? active : await library.load(id);
     if (!target) return null;
     await mutate(target);
-    const out = {};
-    if (active?.id === id) out[STORAGE_KEYS.ACTIVE_SESSION] = target;
-    if (idx >= 0) { archive[idx] = archivable(target); out[STORAGE_KEYS.SESSIONS] = archive; }
-    await chrome.storage.local.set(out);
+    if (target.status !== 'recording') await library.put(archivable(target));
+    if (active?.id === id) await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: target });
     if (active?.id === id) broadcastState();
     broadcastSessionsChanged(id);
     return target;
@@ -261,13 +252,18 @@ function sessionRow(s, stored) {
   };
 }
 
-async function listSessions() {
+async function listSessions(options = {}) {
+  const page = await library.page(options);
   const active = await getActiveSession();
-  const archive = await getArchive();
-  const all = active && !archive.some((x) => x.id === active.id) ? [active, ...archive] : archive;
-  const stored = new Set();
-  await Promise.all(all.map(async (s) => { if (await hasRecording(s.id).catch(() => false)) stored.add(s.id); }));
-  return { sessions: all.map((s) => sessionRow(s, stored)), activeId: active?.id || null };
+  if (active?.status === 'recording' && !options.before && !options.archiveOnly) {
+    const q = searchQuery(options.text, options.filter, options.day);
+    const time = Date.parse(active.startedAt);
+    if (time >= q.from && time < q.until && matches(searchFields(active), q)) page.sessions.unshift(sessionRow(active, new Set()));
+  }
+  await Promise.all(page.sessions.map(async row => {
+    if (!row.libraryAudio) row.hasRecording = await hasRecording(row.id).catch(() => false);
+  }));
+  return { ...page, activeId: active?.id || null };
 }
 
 async function getSessionById(id) {
@@ -281,7 +277,8 @@ async function deleteSession(id) {
   await serial(async () => {
     const active = await getActiveSession();
     if (active?.id === id && active.status === 'recording') throw new Error('This session is still recording. Press Stop first.');
-    const out = { [STORAGE_KEYS.SESSIONS]: (await getArchive()).filter((x) => x.id !== id) };
+    await library.remove(id);
+    const out = {};
     if (active?.id === id) out[STORAGE_KEYS.ACTIVE_SESSION] = null;
     const { lastRecording } = await chrome.storage.local.get('lastRecording');
     if (lastRecording?.sessionId === id) out.lastRecording = null;
@@ -378,13 +375,15 @@ function setPost(id, post) {
 // Past sessions read back from the output folder (after a reinstall the browser's copy is gone).
 // Adds only sessions the archive doesn't hold; never touches the active one.
 async function importSessions(list) {
-  const clean = (Array.isArray(list) ? list : []).slice(0, 500)
-    .map((s) => readSavedSession(JSON.stringify(s), null, s?.savedFolder)).filter(Boolean);
   const active = await getActiveSession();
-  const { archive, added } = mergeIntoArchive(await getArchive(), clean.filter((s) => s.id !== active?.id), MAX_ARCHIVE);
-  if (!added) return { ok: true, added: 0 };
-  await chrome.storage.local.set({ [STORAGE_KEYS.SESSIONS]: archive });
-  broadcastSessionsChanged();
+  let added = 0;
+  for (const raw of Array.isArray(list) ? list : []) {
+    const s = readSavedSession(JSON.stringify(raw), null, raw?.savedFolder);
+    if (!s || s.id === active?.id || await library.exists(s.id)) continue;
+    await library.put(s, 'add');
+    added++;
+  }
+  if (added) broadcastSessionsChanged();
   return { ok: true, added };
 }
 
@@ -473,16 +472,18 @@ async function autoProcess(id) {
 
 // A fresh worker has nothing in flight: a stored "running" step was interrupted.
 async function markInterrupted() {
-  const archive = await getArchive();
+  await library.ready();
   const active = await getActiveSession();
-  const out = {};
-  for (const s of [...archive, active].filter(Boolean)) {
-    if (s.post && RUNNING_STEPS.includes(s.post.step) && !processing.has(s.id)) {
-      s.post = { step: 'error', steps: s.post.steps, error: 'Interrupted (the browser stopped the extension). Run it again.', updatedAt: Date.now() };
-      out[s === active ? STORAGE_KEYS.ACTIVE_SESSION : STORAGE_KEYS.SESSIONS] = s === active ? active : archive;
-    }
+  const ids = new Set(await library.runningIds());
+  if (active && RUNNING_STEPS.includes(active.post?.step)) ids.add(active.id);
+  for (const id of ids) {
+    const s = active?.id === id ? active : await library.load(id);
+    if (!s || !RUNNING_STEPS.includes(s.post?.step) || processing.has(id)) continue;
+    s.post = { step: 'error', steps: s.post.steps, error: 'Interrupted. Run the operation again.', updatedAt: Date.now() };
+    if (s.status !== 'recording') await library.put(archivable(s));
+    if (active?.id === id) await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: s });
   }
-  if (Object.keys(out).length) await chrome.storage.local.set(out);
+  void library.wake();
 }
 // (called at the end of this file, after the session queue exists)
 
@@ -1001,8 +1002,8 @@ async function exportTranscript(format, id = null) {
     : null;
   const textSegments = cleaned || rawSegments; // cleaned has no timing; only used for text formats
   switch (format) {
-    case 'vtt': return { filename: `${baseName(session)}.vtt`, mime: 'text/vtt', text: toVTT(rawSegments) }; // VTT needs timing → raw
-    case 'srt': return { filename: `${baseName(session)}.srt`, mime: 'application/x-subrip', text: toSRT(rawSegments) }; // SRT needs timing → raw
+    case 'vtt': return { filename: `${baseName(session)}.vtt`, mime: 'text/vtt', text: toVTT(rawSegments, session.startedAt) }; // VTT needs timing → raw
+    case 'srt': return { filename: `${baseName(session)}.srt`, mime: 'application/x-subrip', text: toSRT(rawSegments, session.startedAt) }; // SRT needs timing → raw
     case 'json': return { filename: `${baseName(session)}.json`, mime: 'application/json', text: JSON.stringify(archivable(session), null, 2) };
     case 'chat': return { filename: `${baseName(session)}-chat.txt`, mime: 'text/plain', text: chatText(session.chat || []) };
     case 'txt':
@@ -1021,13 +1022,16 @@ function baseName(session) {
 
 // ---------- settings ----------
 
-async function setSettings(patch, templateChange) {
+async function setSettings(patch, templateChange, summarySizeStep) {
   const current = await getSettings();
   const next = { ...current, ...patch, providers: { ...current.providers, ...(patch.providers || {}) } };
   // the user's own summary templates: bounded, known formats only
   if (templateChange) applyTemplateChange(next, templateChange);
   if ('customTemplates' in patch) next.customTemplates = (Array.isArray(patch.customTemplates) ? patch.customTemplates : []).map(sanitizeTemplate).filter((t) => t.sections.length).slice(0, TEMPLATE_LIMITS.custom);
   if ('summaryTemplate' in patch && typeof patch.summaryTemplate !== 'string') next.summaryTemplate = current.summaryTemplate;
+  if (summarySizeStep === -1 || summarySizeStep === 1) {
+    next.summaryTextSize = summaryTextSize(summaryTextSize(current.summaryTextSize) + summarySizeStep);
+  } else if ('summaryTextSize' in patch) next.summaryTextSize = summaryTextSize(patch.summaryTextSize);
   if ('summaryLanguage' in patch && !isLanguage(patch.summaryLanguage)) next.summaryLanguage = current.summaryLanguage || ''; // known languages only
   next.aiProfiles = current.aiProfiles || []; // saved models change only through SAVE_AI_PROFILE / DELETE_AI_PROFILE
   await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: next });
@@ -1180,7 +1184,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       respond(clearSession(msg.id || null));
       return true;
     case MSG.SET_SETTINGS:
-      respond(serial(() => setSettings(msg.patch || {}, msg.templateChange)));
+      respond(serial(() => setSettings(msg.patch || {}, msg.templateChange, msg.summarySizeStep)));
       return true;
     case MSG.SET_PROVIDER_KEY:
       respond(setProviderKey(msg.provider, msg.key || ''));
@@ -1215,8 +1219,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case MSG.TEST_PROVIDER:
       respond(testProvider(msg.provider || null, msg.form || {}));
       return true;
+    case 'mt:folder-ready':
+      if (![chrome.runtime.getURL('permission/folder.html'),chrome.runtime.getURL('sidepanel/sidepanel.html')].includes(sender?.url?.split(/[?#]/)[0])) return false;
+      folderSync.schedule(); return false;
+    case 'mt:folder-merged':
+      if(sender?.url?.split(/[?#]/)[0]!==chrome.runtime.getURL('history/history.html'))return false;
+      broadcastSessionsChanged();folderSync.schedule();respond(Promise.resolve({ok:true}));return true;
+    case 'mt:library-status':
+      if (sender?.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('history/history.html')) return false;
+      respond(library.status(msg.connect === true)); return true;
+    case 'mt:library-wake': respond(library.wake().then(()=>({ok:true}))); return true;
     case MSG.LIST_SESSIONS:
-      respond(listSessions());
+      respond(listSessions(msg.options));
       return true;
     case MSG.GET_SESSION:
       respond(getSessionById(msg.id));
@@ -1268,7 +1282,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // A periodic alarm keeps the worker warm during long meetings and survives restarts.
 chrome.alarms.create('mt-keepalive', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'mt-keepalive') { /* noop wake */ } });
+chrome.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'mt-keepalive') folderSync.sync().catch(console.warn); });
 
 // Open side panel on action click (no default_popup); use setPanelBehavior, not onClicked.
 chrome.runtime.onInstalled.addListener(async () => {
@@ -1300,6 +1314,7 @@ chrome.commands?.onCommand.addListener(async (command, tab) => {
 // Session storage survives background-worker suspension, but clears on browser restart.
 const startupReady = serial(async () => {
   await markInterrupted();
+  folderSync.schedule();
   const session = await getActiveSession();
   if (session?.status !== 'recording') return;
   const { recordingSessionId } = await chrome.storage.session.get('recordingSessionId');

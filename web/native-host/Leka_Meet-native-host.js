@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /*
  * Chrome native messaging host for Meet Transcriber.
  *
- * Chrome cannot spawn processes; this small Node.js host receives length-prefixed
+ * Chrome cannot spawn processes; this small Bun host receives length-prefixed
  * JSON from the extension on stdin and writes length-prefixed JSON replies on
  * stdout. Protocol: 4-byte little-endian uint32 length + UTF-8 JSON body.
  *
@@ -16,7 +16,7 @@
  *  - Meeting transcripts are UNTRUSTED input; we disable tool use to reduce
  *    prompt-injection blast radius. Residual risk remains (see README).
  *
- * No npm dependencies. Node.js >= 18.
+ * No npm dependencies. Runs on Bun.
  */
 
 'use strict';
@@ -26,7 +26,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const NATIVE_HOST_VERSION = '0.2.1'; // 0.2: reveal-folder, trash-folder; 0.2.1: folder names in any language
+const NATIVE_HOST_VERSION = '0.3.1'; // 0.2: reveal-folder, trash-folder; 0.2.1: folder names in any language
 const ALLOWED_CLI = new Set(['codex', 'claude', 'gemini']);
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 180000;
@@ -445,6 +445,12 @@ async function handleFolderMessage(msg) {
 
 async function handleMessage(msg) {
   if (!msg || typeof msg !== 'object') { send({ ok: false, error: 'invalid message' }); return; }
+
+  if (msg.type === 'library') {
+    try { send({ok:true,...require('./archive.cjs')(msg)}); }
+    catch(error) { send({ok:false,error:String(error.message || error)}); }
+    return;
+  }
 
   if (msg.type === 'ping') {
     send({

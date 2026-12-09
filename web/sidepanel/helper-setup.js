@@ -13,11 +13,10 @@ export function helperCommand({ os, id = '', firefox = false }) {
   return `curl -fsSL ${HELPER_INSTALL_SH} | sh${ids ? ` -s -- ${ids}` : ''}`;
 }
 
-// How to get Node.js 18+ on each OS. nvm needs no admin rights on Linux.
-export function nodeCommand({ os }) {
-  if (os === 'win') return 'winget install OpenJS.NodeJS.LTS';
-  if (os === 'mac') return 'brew install node';
-  return 'curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash && . "$HOME/.nvm/nvm.sh" && nvm install --lts';
+function runtimeCommand({ os }) {
+  if (os === 'win') return 'winget install Oven-sh.Bun';
+  if (os === 'mac') return 'brew install oven-sh/bun/bun';
+  return 'curl -fsSL https://bun.com/install | bash';
 }
 
 // The setup box: #helper-setup (a <details>), #helper-where, #helper-command, #copy-helper-command,
@@ -31,7 +30,7 @@ export function attachHelperSetup({ api, toast, firefox = false }) {
   $('helper-download').href = HELPER_RELEASES;
   const show = (os) => {
     code.textContent = helperCommand({ os, id: api.runtime.id, firefox });
-    nodeCode.textContent = nodeCommand({ os });
+    nodeCode.textContent = runtimeCommand({ os });
     where.textContent = os === 'win' ? 'Open PowerShell' : 'Open a terminal';
     script.href = os === 'win' ? HELPER_INSTALL_PS1 : HELPER_INSTALL_SH;
   };

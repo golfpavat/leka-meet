@@ -83,7 +83,7 @@ classify() {
 # write_manifest <file> <allowed_origins|allowed_extensions> <ids separated by spaces>
 write_manifest() {
   mkdir -p "$(dirname "$1")"
-  "$NODE_BIN" -e '
+  "$BUN_BIN" -e '
     const fs = require("fs");
     const [file, name, description, path, key, list] = process.argv.slice(1);
     // keep the IDs a previous install allowed, so running it again never locks a copy out
@@ -106,7 +106,7 @@ uninstall() {
     fi
   done
   if [ -f "$FIREFOX_HOSTS/$HOST_NAME.json" ]; then rm -f "$FIREFOX_HOSTS/$HOST_NAME.json"; say "removed $FIREFOX_HOSTS/$HOST_NAME.json"; fi
-  rm -f "$DIR/native-host.js" "$DIR/find-extension-ids.js" "$DIR/run.sh"
+  rm -f "$DIR/folder-sync.cjs" "$DIR/archive-search.js" "$DIR/archive.cjs" "$DIR/native-host.js" "$DIR/find-extension-ids.js" "$DIR/run.sh"
   rmdir "$DIR" 2>/dev/null || true
   say "The $APP_NAME helper is removed. Quit the browser completely and open it again."
 }
@@ -123,18 +123,8 @@ main() {
   done
   if [ "$REMOVE" = 1 ]; then uninstall; return 0; fi
 
-  NODE_BIN=$(command -v node 2>/dev/null || true)
-  [ -n "$NODE_BIN" ] || die "Node.js was not found. Install Node.js 18 or newer (https://nodejs.org), then run this again.
-  Install it with: curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash && . \"\$HOME/.nvm/nvm.sh\" && nvm install --lts"
-  NODE_VER=$("$NODE_BIN" -v 2>/dev/null || true)
-  case "$NODE_VER" in
-    v[0-9]*) ;;
-    *) die "Node.js ($NODE_BIN) didn't start. Install Node.js 18 or newer again, then run this again.
-  Install it with: curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash && . \"\$HOME/.nvm/nvm.sh\" && nvm install --lts" ;;
-  esac
-  "$NODE_BIN" -e 'process.exit(+process.versions.node.split(".")[0] >= 18 ? 0 : 1)' \
-    || die "Node.js $NODE_VER is too old. Install Node.js 18 or newer, then run this again.
-  Install it with: curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash && . \"\$HOME/.nvm/nvm.sh\" && nvm install --lts"
+  BUN_BIN=$(command -v bun 2>/dev/null || true)
+  [ -n "$BUN_BIN" ] || die "Install Bun from https://bun.com and run this installer again."
   locate
 
   # the helper's files: built into this script, or next to it (zip / repo)
@@ -145,16 +135,21 @@ main() {
     case "$0" in */*) HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) ;; *) HERE=$(pwd) ;; esac
     [ -f "$HERE/Leka_Meet-native-host.js" ] || die "Run this from the unzipped helper folder, or use the one-line installer."
     cp "$HERE/Leka_Meet-native-host.js" "$DIR/native-host.js"
+    SEARCH="$HERE/archive-search.js"
+    [ -f "$SEARCH" ] || SEARCH="$HERE/../lib/archive-search.js"
+    cp "$SEARCH" "$DIR/archive-search.js"
+    cp "$HERE/folder-sync.cjs" "$DIR/folder-sync.cjs"
+    cp "$HERE/archive.cjs" "$DIR/archive.cjs"
     cp "$HERE/find-extension-ids.js" "$DIR/find-extension-ids.js"
   fi
 
-  # The browser may start the helper with a short PATH (no node, no CLIs), so the wrapper
-  # names node by its full path and keeps this terminal's PATH.
+  # The browser may start the helper with a short PATH (no Bun, no CLIs), so the wrapper
+  # names Bun by its full path and keeps this terminal's PATH.
   WRAPPER="$DIR/run.sh"
   {
     say '#!/bin/sh'
-    say "export PATH=\"\$HOME/.local/bin:$(shell_quote "$(dirname "$NODE_BIN")"):$(shell_quote "$PATH"):\$PATH\""
-    say "exec \"$(shell_quote "$NODE_BIN")\" \"$(shell_quote "$DIR/native-host.js")\" \"\$@\""
+    say "export PATH=\"\$HOME/.local/bin:$(shell_quote "$(dirname "$BUN_BIN")"):$(shell_quote "$PATH"):\$PATH\""
+    say "exec \"$(shell_quote "$BUN_BIN")\" \"$(shell_quote "$DIR/native-host.js")\" \"\$@\""
   } > "$WRAPPER"
   chmod 755 "$WRAPPER" "$DIR/native-host.js"
 
@@ -163,7 +158,7 @@ main() {
   if [ -n "$ROOTS" ]; then
     # unpacked copies, found in the profiles of every Chrome-family browser here
     FOUND=$(printf '%s\n' "$ROOTS" | (IFS='
-'; set -f; set -- $(cat); "$NODE_BIN" "$DIR/find-extension-ids.js" --host "$HOST_NAME" "$@")) || FOUND=""
+'; set -f; set -- $(cat); "$BUN_BIN" "$DIR/find-extension-ids.js" --host "$HOST_NAME" "$@")) || FOUND=""
     if [ -n "$FOUND" ]; then say "Found $APP_NAME loaded unpacked: $FOUND"; fi
     IDS="$STORE_IDS $FOUND $CHROME_ARGS"
     printf '%s\n' "$ROOTS" | while IFS= read -r root; do

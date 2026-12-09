@@ -124,6 +124,14 @@ export const PROVIDER_DEFAULTS = Object.freeze({
   [PROVIDER.CLI_GEMINI]: { label: 'Local CLI: Gemini', cli: 'gemini', model: '' },
 });
 
+export const MIN_SUMMARY_TEXT_SIZE = 12;
+export const MAX_SUMMARY_TEXT_SIZE = 30;
+
+export function summaryTextSize(value) {
+  if (!Number.isInteger(value)) return DEFAULT_SETTINGS.summaryTextSize;
+  return Math.max(MIN_SUMMARY_TEXT_SIZE, Math.min(MAX_SUMMARY_TEXT_SIZE, value));
+}
+
 export const DEFAULT_SETTINGS = Object.freeze({
   source: SOURCE.MEET_CAPTIONS,
   provider: PROVIDER.OPENAI_COMPATIBLE,
@@ -133,6 +141,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   captureChat: true,      // keep the messages typed in Meet's chat (lib/chat.js)
   chatSweepOnStop: true,  // at Stop, open Meet's chat panel for a moment to read every message
   setupDone: false, // the first-run setup card was finished or skipped
+  summaryTextSize: 18,
   theme: 'auto', // 'auto' follows the system, or 'light' / 'dark'
   summaryTemplate: 'standard', // lib/templates.js id: built-in, or one of customTemplates
   aiProfiles: [],              // saved AI models (lib/ai-profiles.js): Past sessions can summarize again with any
