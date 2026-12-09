@@ -11,7 +11,7 @@ function request(msg) {
     p.onMessage.addListener((reply) => {
       const next = pending.shift();
       if (reply.ok) next?.resolve(reply);
-      else next?.reject(Error(reply.error || 'Update the Ai Leka helper to use the library.'));
+      else next?.reject(Error(reply.error || 'Update the Leka Meet helper to use the library.'));
     });
     p.onDisconnect.addListener(() => {
       const reason = p.error?.message || api.runtime.lastError?.message || 'Library disconnected';
@@ -91,7 +91,7 @@ export async function folderRequest(message) {
   try {return await request(message);}
   catch(e) {
     if(/native messaging host|native application|unknown library request|unknown message type|host not found/i.test(e.message))
-      throw Error('Install or update the Ai Leka helper to sync this folder.');
+      throw Error('Install or update the Leka Meet helper to sync this folder.');
     throw e;
   }
 }

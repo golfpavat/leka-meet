@@ -15,8 +15,8 @@
 # PATH, so the browser finds the same commands.
 # Nothing runs until main() at the very end, so a download that stops halfway does nothing.
 
-APP_NAME="Ai Leka"   # from release.json (scripts/apply-release.mjs)
-SLUG="ai-leka"   # from release.json: the helper's folder name
+APP_NAME="Leka Meet"   # from release.json (scripts/apply-release.mjs)
+SLUG="leka-meet"   # from release.json: the helper's folder name
 HOST_NAME="com.meet_transcriber.native_host"   # must match NATIVE_HOST_NAME in lib/types.js
 STORE_IDS="dihaladdklfbclecpaopffdgpoccjigi"   # Chrome Web Store
 FIREFOX_IDS="leka-meet@leka.local"   # browser_specific_settings.gecko.id in web-firefox/manifest.json

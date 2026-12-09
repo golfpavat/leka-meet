@@ -1,4 +1,4 @@
-# Chrome Web Store listing for Ai Leka
+# Chrome Web Store listing for Leka Meet
 
 > Last updated: 2026-12-09 · Version 0.2.27
 > Copy each field into the Chrome Web Store Developer Dashboard. Firefox's listing is in `web-firefox/AMO.md`.
@@ -6,14 +6,14 @@
 ## Store listing tab
 
 **Name**
-Ai Leka
+Leka Meet
 
 **Summary** (132 characters max; manifest description)
 Transcribe Google Meet and Microsoft Teams with speaker names. Get summaries using your own AI key or a local AI tool.
 
 **Description**
 
-Ai Leka writes down who said what in Google Meet and Microsoft Teams web calls. Choose a summary language and turn on Auto-summary to get a summary when the call ends.
+Leka Meet writes down who said what in Google Meet and Microsoft Teams web calls. Choose a summary language and turn on Auto-summary to get a summary when the call ends.
 
 WHAT IT DOES
 • Read live captions with speaker names on Meet or Teams, without an AI key. Recover missed speech from available Teams transcript history. On Meet, you can also include meeting chat.
@@ -25,7 +25,7 @@ WHAT IT DOES
 
 USE YOUR OWN AI
 • OpenAI-compatible services, Anthropic Claude, Google Gemini, Z.ai GLM and Groq, with your own key.
-• Or a server on your own computer, or an AI command-line tool you already use (Codex, Claude Code, Gemini CLI) through the optional Ai Leka helper.
+• Or a server on your own computer, or an AI command-line tool you already use (Codex, Claude Code, Gemini CLI) through the optional Leka Meet helper.
 
 PRIVATE BY DESIGN
 • No account, no analytics, no tracking. The developer receives nothing.
@@ -34,7 +34,7 @@ PRIVATE BY DESIGN
 
 HOW TO USE
 1. Join a Google Meet or Microsoft Teams call in the browser.
-2. Click the Ai Leka icon to open the side panel.
+2. Click the Leka Meet icon to open the side panel.
 3. Choose your AI service and paste your key (or skip this and use captions only).
 4. Choose the summary language and press Start transcribing. If captions are off, use the meeting's caption controls. You can also open Transcript in Teams.
 
@@ -51,12 +51,13 @@ GOOD TO KNOW
 | Asset | Size | Status | File |
 |---|---|---|---|
 | Icon | 128×128 PNG | ✅ | `icons/icon-128.png` (also 16, 32, 48) |
-| Screenshot 1: live transcript with speaker names (side panel during a call) | 1280×800 | ✅ | `brag-output/store/leka-meet-1-live-transcript.png` |
-| Screenshot 2: the summary, ready when the call ends | 1280×800 | ✅ | `brag-output/store/leka-meet-2-summary.png` |
-| Screenshot 3: Past sessions with a timestamped transcript | 1280×800 | ✅ | `brag-output/store/leka-meet-3-past-sessions.png` |
-| Screenshot 4: your AI, your key (settings, automatic summary) | 1280×800 | ✅ | `brag-output/store/leka-meet-4-your-ai.png` |
-| Small promo tile | 440×280 PNG (24-bit, no alpha) | ✅ | `brag-output/store/leka-meet-promo-440x280.png` |
-| Promo video (YouTube link) | | ⬜ optional | the /brag launch video can go here |
+| Screenshot 1: live transcript with speaker names (side panel during a call) | 1280×800 | ✅ | `store-assets/screenshots/01-live-transcript.png` |
+| Screenshot 2: the summary, ready when the call ends | 1280×800 | ✅ | `store-assets/screenshots/02-summary.png` |
+| Screenshot 3: Past sessions with a timestamped transcript | 1280×800 | ✅ | `store-assets/screenshots/03-past-sessions-transcript.png` |
+| Screenshot 4: your AI, your key (settings, automatic summary) | 1280×800 | ✅ | `store-assets/screenshots/04-your-ai-settings.png` |
+| Screenshot 5: summary templates (built-in and your own) | 1280×800 | ✅ | `store-assets/screenshots/05-templates.png` |
+| Small promo tile | 440×280 PNG (24-bit, no alpha) | ✅ | `store-assets/promo-tile-440x280.png` |
+| Promo video (YouTube link) | 1280×720 MP4, 15 s | ⬜ optional | `store-assets/demo-15s.mp4` — upload to YouTube (unlisted) and paste the link here |
 
 Screenshots must use made-up meetings and names, never a real call.
 
@@ -66,7 +67,7 @@ Copy the text under each heading into the corresponding Dashboard field. The Hos
 
 ### Single purpose description
 
-Ai Leka creates speaker-labeled transcripts of Google Meet and Microsoft Teams web calls and can summarize them in the user's chosen language. It reads live captions and can fill gaps from the transcript Teams displays to the user. Google Meet users can include meeting chat. Users can also choose to record meeting audio and their microphone for transcription. Transcripts and summaries are saved on the device and can be exported. Optional AI processing uses a provider or command-line tool the user configures. Users can turn Auto-summary on or off before a meeting.
+Leka Meet creates speaker-labeled transcripts of Google Meet and Microsoft Teams web calls and can summarize them in the user's chosen language. It reads live captions and can fill gaps from the transcript Teams displays to the user. Google Meet users can include meeting chat. Users can also choose to record meeting audio and their microphone for transcription. Transcripts and summaries are saved on the device and can be exported. Optional AI processing uses a provider or command-line tool the user configures. Users can turn Auto-summary on or off before a meeting.
 
 ### Permission justifications
 
@@ -76,7 +77,7 @@ Keeps settings, the current meeting, past sessions and the provider API keys the
 
 **scripting**
 
-When the user starts transcription in an already-open Google Meet or Microsoft Teams call, Ai Leka checks the tab's URL and attaches its bundled reader if needed. It captures captions already on screen, speaker names and new captions without refreshing the call. On Teams it can also read the displayed Transcript pane to recover missed speech. On Google Meet it loads a bundled chat reader for optional meeting chat capture.
+When the user starts transcription in an already-open Google Meet or Microsoft Teams call, Leka Meet checks the tab's URL and attaches its bundled reader if needed. It captures captions already on screen, speaker names and new captions without refreshing the call. On Teams it can also read the displayed Transcript pane to recover missed speech. On Google Meet it loads a bundled chat reader for optional meeting chat capture.
 
 **sidePanel**
 
@@ -88,7 +89,7 @@ Chrome's background service worker uses an offscreen document to capture and enc
 
 **tabCapture**
 
-When the user starts an audio session and enables meeting audio, Ai Leka captures sound from the selected Google Meet or Microsoft Teams tab so that other participants' speech can be recorded and transcribed. The user can still hear the call.
+When the user starts an audio session and enables meeting audio, Leka Meet captures sound from the selected Google Meet or Microsoft Teams tab so that other participants' speech can be recorded and transcribed. The user can still hear the call.
 
 **tabs**
 
@@ -96,7 +97,7 @@ Reads a tab's address to identify a supported Google Meet or Microsoft Teams cal
 
 **nativeMessaging**
 
-Communicates with the optional Ai Leka helper installed separately by the user. When the user connects the device library, the helper keeps a searchable SQLite archive and original recordings on the user’s device across extension reinstalls. Selecting an auto-save folder also saves a complete SQLite snapshot in that folder. Other devices can merge it through the user’s own sync client. Only text and metadata enter the search index. The helper can open a meeting's saved folder, move it to the Trash when the meeting is deleted, and pass meeting text to a user-configured AI command-line tool such as Codex, Claude Code or Gemini CLI for cleanup or summarization.
+Communicates with the optional Leka Meet helper installed separately by the user. When the user connects the device library, the helper keeps a searchable SQLite archive and original recordings on the user’s device across extension reinstalls. Selecting an auto-save folder also saves a complete SQLite snapshot in that folder. Other devices can merge it through the user’s own sync client. Only text and metadata enter the search index. The helper can open a meeting's saved folder, move it to the Trash when the meeting is deleted, and pass meeting text to a user-configured AI command-line tool such as Codex, Claude Code or Gemini CLI for cleanup or summarization.
 
 **alarms**
 
@@ -108,7 +109,7 @@ Meeting transcripts and audio recordings are stored on the device and can exceed
 
 **Host permission justification**
 
-Required meeting pages are https://meet.google.com/*, https://teams.cloud.microsoft/* and https://teams.microsoft.com/v2/*. Ai Leka identifies the meeting and reads its title, speaker names and captions. On Teams it can read visible Transcript entries and timestamps to recover missed speech. On Meet it can include chat when enabled. Optional patterns https://*/*, http://localhost/*, http://127.0.0.1/* and http://[::1]/* support user-configured AI and speech-to-text services, including local servers. Ai Leka requests access to the configured service origins as needed. It sends meeting text for cleanup or summaries and audio for transcription to the corresponding provider, with its key when required.
+Required meeting pages are https://meet.google.com/*, https://teams.cloud.microsoft/* and https://teams.microsoft.com/v2/*. Leka Meet identifies the meeting and reads its title, speaker names and captions. On Teams it can read visible Transcript entries and timestamps to recover missed speech. On Meet it can include chat when enabled. Optional patterns https://*/*, http://localhost/*, http://127.0.0.1/* and http://[::1]/* support user-configured AI and speech-to-text services, including local servers. Leka Meet requests access to the configured service origins as needed. It sends meeting text for cleanup or summaries and audio for transcription to the corresponding provider, with its key when required.
 
 ### Remote code
 

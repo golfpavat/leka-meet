@@ -2,7 +2,7 @@
 import { MSG } from './types.js';
 import { getRecording, recordingBytes, putRecording, hasRecording } from './recordings.js';
 import { readSavedSession } from './saved-sessions.js';
-const header = { app: 'Ai Leka', format: 'meeting-library', version: 1 };
+const header = { app: 'Leka Meet', format: 'meeting-library', version: 1 };
 
 export async function exportLibrary(send) {
   const filename = 'ai_leka_library_' + new Date().toISOString().slice(0, 10) + '.jsonl';

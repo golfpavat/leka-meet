@@ -12,8 +12,8 @@
 # its folder path, so it differs on each computer), the IDs you pass, and the Firefox add-on
 # ID below. Untested on Windows so far.
 
-$AppName = 'Ai Leka'   # from release.json (scripts/apply-release.mjs)
-$Slug = 'ai-leka'   # from release.json: the helper's folder name
+$AppName = 'Leka Meet'   # from release.json (scripts/apply-release.mjs)
+$Slug = 'leka-meet'   # from release.json: the helper's folder name
 $HostName = 'com.meet_transcriber.native_host'   # must match NATIVE_HOST_NAME in lib/types.js
 $StoreIds = @('dihaladdklfbclecpaopffdgpoccjigi')   # Chrome Web Store
 $FirefoxIds = @('leka-meet@leka.local')   # browser_specific_settings.gecko.id in web-firefox/manifest.json

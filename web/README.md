@@ -1,8 +1,8 @@
-# Ai Leka
+# Leka Meet
 
 Microsoft Teams web meetings are supported on `https://teams.cloud.microsoft/` and `https://teams.microsoft.com/v2/`. Open the extension from the call tab and press **Start transcribing**. If captions are off, choose **More → Language and speech → Show live captions** in Teams. Speaker names come from the live captions. The optional chat capture is specific to Google Meet.
 
-You can press **Start transcribing** during a Google Meet or Teams call. The extension attaches to the open tab, saves caption rows still on the page and follows new speech. In Teams, open **Transcript** to fill gaps from the meeting history. Ai Leka matches history against live speech and keeps the speaker names. If Teams closes captions when you return from picture-in-picture, keep the same Ai Leka session running and open **Show transcript** if needed. Recovery requires a transcript available to you in Teams.
+You can press **Start transcribing** during a Google Meet or Teams call. The extension attaches to the open tab, saves caption rows still on the page and follows new speech. In Teams, open **Transcript** to fill gaps from the meeting history. Leka Meet matches history against live speech and keeps the speaker names. If Teams closes captions when you return from picture-in-picture, keep the same Leka Meet session running and open **Show transcript** if needed. Recovery requires a transcript available to you in Teams.
 
 A Manifest V3 Chrome extension that **transcribes Google Meet and Microsoft Teams with speaker differentiation**, bringing **your own** AI (BYOK) — or a **local CLI** — for cleanup, speaker reconciliation, and notes.
 
@@ -32,7 +32,7 @@ No build step. No bundled frameworks. No telemetry. Everything runs locally; aud
 ## Honest limitations
 
 - **Google Meet's DOM is not a public API.** Caption scraping uses known selectors + a generic structure heuristic + `Unknown`-speaker fallback. Class names rotate; if speakers show as `Unknown`, see **Calibration**. Meet's own caption accuracy bounds quality.
-- **Captions must be on.** Ai Leka clicks Meet's own "Turn on captions" button (multiple selectors + `aria-pressed` + re-scan + wait; **no keyboard `c` toggle**, so it never turns captions off), but Meet may ignore a click that isn't real input; if a "Turn on captions" button is still visible, **press CC yourself** (or `c`). No `debugger` permission is used. Organizer can disable captions. **Captions off → use tab-audio + STT.** Captions language/accuracy depend on Meet.
+- **Captions must be on.** Leka Meet clicks Meet's own "Turn on captions" button (multiple selectors + `aria-pressed` + re-scan + wait; **no keyboard `c` toggle**, so it never turns captions off), but Meet may ignore a click that isn't real input; if a "Turn on captions" button is still visible, **press CC yourself** (or `c`). No `debugger` permission is used. Organizer can disable captions. **Captions off → use tab-audio + STT.** Captions language/accuracy depend on Meet.
 - **Your microphone IS recorded in tab-audio mode** (you can turn it off). We capture **both** the meeting tab (`chrome.tabCapture`; remote participants + page audio; output re-routed so **you still hear the meeting**) **and your microphone**, and **mix** them. Your mic is **tap-only — NOT routed back to output** (no self-echo/feedback). Google Meet does not play your own voice into the tab, so mic capture is what adds your speech. In **captions** mode no audio is captured at all.
 - **Source = same as Google Meet has selected.** No Chrome API exposes Meet's internally-selected microphone. We capture the **system default mic**, or `micDeviceId` if you pick the same device Meet uses (side-panel picker lists `enumerateDevices()`). Best-effort; verify which device was used (`track.getSettings().deviceId` + label are reported). 
 - **Local model is optional, NOT the default.** Default provider is a cloud OpenAI-compatible endpoint; local CLI + local speech-to-text are opt-in. (Slow machines: keep local off.)
@@ -53,7 +53,7 @@ No build step. No bundled frameworks. No telemetry. Everything runs locally; aud
 
 ## Install (unpacked, development)
 
-1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select the app root `Ai Leka/` folder.
+1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select the app root `Leka Meet/` folder.
 2. Open a **Google Meet or Microsoft Teams** tab; click the extension icon → side panel opens.
 3. **AI provider** section → pick provider → enter key (BYOK) or set up local CLI (`native-host/README.md`) → **Save**.
    - Chrome will ask for permission to reach your chosen endpoint origin (optional host permission).
@@ -130,4 +130,4 @@ Past sessions keeps all meetings and available original recordings until you del
 
 With the updated Bun helper installed, choosing an auto-save directory automatically connects the meeting library. If you already chose a folder, allow read/write access when Chrome asks. The root contains `meetings.sqlite` alongside the individual meeting folders. It includes **all archived meetings and original recordings** on this device. Choose a folder whose sharing settings are appropriate for that history.
 
-A second device using the same synced folder merges received meetings, edits, recordings and deletions into its fast local library. Changes to different meetings are retained. Concurrent changes to the same meeting use the later recorded version. Let the sync client finish before switching devices. If the client creates a conflict copy, choose **Past sessions → Import** and select that SQLite file to reconcile it. A large recording increases the size of each complete snapshot. The helper keeps a working database in **Ai Leka/Library/meetings.sqlite** under the OS application-data directory. With browser storage alone, **Export all** before uninstalling and **Import** after reinstalling.
+A second device using the same synced folder merges received meetings, edits, recordings and deletions into its fast local library. Changes to different meetings are retained. Concurrent changes to the same meeting use the later recorded version. Let the sync client finish before switching devices. If the client creates a conflict copy, choose **Past sessions → Import** and select that SQLite file to reconcile it. A large recording increases the size of each complete snapshot. The helper keeps a working database in **Leka Meet/Library/meetings.sqlite** under the OS application-data directory. With browser storage alone, **Export all** before uninstalling and **Import** after reinstalling.

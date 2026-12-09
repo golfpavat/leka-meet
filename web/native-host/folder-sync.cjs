@@ -69,7 +69,7 @@ function merge(db, file, fieldsOf, indexSession) {
       )
         throw Error('Unrecognized meeting library schema.');
     } else if (application !== APP_ID || (format & 255) !== 1) {
-      throw Error('This meetings.sqlite is not a supported Ai Leka folder library.');
+      throw Error('This meetings.sqlite is not a supported Leka Meet folder library.');
     }
     const tables = remote
       .query("SELECT name FROM pragma_table_list WHERE type='table' AND schema='main'")

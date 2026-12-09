@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title data-app-name>Ai Leka</title>
+  <title data-app-name>Leka Meet</title>
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body data-phase="ready" data-view="meeting">
@@ -11,7 +11,7 @@
 
   <header class="app-header">
     <div class="header-row">
-      <h1 data-app-name>Ai Leka</h1>
+      <h1 data-app-name>Leka Meet</h1>
       <div class="header-actions">
         <button type="button" id="open-history" data-icon="history" class="secondary small">Past sessions</button>
         <button type="button" id="theme-shortcut" class="icon-button" role="switch" aria-label="Dark mode" aria-checked="false" data-icon="sun"></button>
@@ -42,7 +42,7 @@
         <div class="setup-top"><p class="eyebrow">Set up · <span id="setup-progress">1 of 4</span></p><button type="button" id="setup-skip" class="link-button">Skip setup</button></div>
         <h2 id="setup-title" tabindex="-1"></h2>
         <p id="setup-lead" class="hint"></p>
-        <div id="setup-choices" class="setup-choices" role="radiogroup" aria-label="How Ai Leka listens" data-app-label="How {app} listens" hidden>
+        <div id="setup-choices" class="setup-choices" role="radiogroup" aria-label="How Leka Meet listens" data-app-label="How {app} listens" hidden>
           <label class="choice"><input type="radio" name="setup-source" value="meet-captions" checked><span><strong>Live captions</strong><small>Free, no key. Uses speaker names from Google Meet or Teams.</small></span></label>
           <label class="choice"><input type="radio" name="setup-source" value="tab-audio"><span><strong>Mic + meeting audio</strong><small>Records the sound and transcribes it. Needs a speech-to-text key.</small></span></label>
         </div>
@@ -180,7 +180,7 @@
             <option value="meet-captions">Live captions (speaker names, no key)</option>
             <option value="tab-audio">Microphone + tab audio + speech-to-text</option>
           </select>
-          <p class="hint" id="source-hint">Use live captions or open the Teams Transcript pane. <span data-app-name>Ai Leka</span> tries to turn on live captions. In Teams, choose More → Language and speech → Show live captions if needed.</p>
+          <p class="hint" id="source-hint">Use live captions or open the Teams Transcript pane. <span data-app-name>Leka Meet</span> tries to turn on live captions. In Teams, choose More → Language and speech → Show live captions if needed.</p>
         </div>
         <p class="hint">Start from your Google Meet or Teams tab. With audio, you still hear the meeting while it records.</p>
         <fieldset id="audio-extra" class="subfields" hidden>
@@ -281,7 +281,7 @@
       <legend>Local CLI</legend>
       <p class="hint">
       Uses the Codex, Claude Code or Gemini command-line tool you're already signed in to on this computer, so no key is needed.
-      It needs the <span data-app-name>Ai Leka</span> helper: see Set up the helper below. Meeting text goes only to that tool.
+      It needs the <span data-app-name>Leka Meet</span> helper: see Set up the helper below. Meeting text goes only to that tool.
       </p>
       <div class="field">
       <label for="cli-model">Model (optional)</label>
@@ -301,7 +301,7 @@
       <span class="copy-line"><code id="helper-command"></code><button type="button" id="copy-helper-command" class="secondary small">Copy</button></span></li>
       <li>Quit the browser completely, open it again, then press Test native host.</li>
       </ol>
-      <p class="hint">It needs no admin rights. If you load <span data-app-name>Ai Leka</span> from another folder later, run it again. <a id="helper-script" target="_blank" rel="noopener">See the installer</a> · <a id="helper-download" target="_blank" rel="noopener">Download it as a zip</a></p>
+      <p class="hint">It needs no admin rights. If you load <span data-app-name>Leka Meet</span> from another folder later, run it again. <a id="helper-script" target="_blank" rel="noopener">See the installer</a> · <a id="helper-download" target="_blank" rel="noopener">Download it as a zip</a></p>
       </details>
       </fieldset>
 

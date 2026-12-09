@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Ai Leka",
-  "version": "0.2.27",
-  "description": "Transcribe Google Meet and Microsoft Teams with speaker names. Get summaries using your own AI key or a local AI tool.",
+  "name": "Leka Meet",
+  "version": "0.2.30",
+  "description": "Transcribe Google Meet and Microsoft Teams and get summaries using your own AI key or a local AI endpoints.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -15,7 +15,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Open Ai Leka",
+    "default_title": "Open Leka Meet",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"
