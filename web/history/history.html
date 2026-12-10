@@ -9,6 +9,7 @@
   <script type="module" src="history.js"></script>
 </head>
 <body>
+  <button type="button" class="skip-link" id="skip-to-meeting">Skip to the meeting</button>
   <header class="brand"><img class="brand-icon" src="../icons/icon-32.png" width="30" height="30" alt=""><span data-app-name>Leka Meet</span>
     <a class="settings-link" data-icon="settings" href="../sidepanel/sidepanel.html?from=history">Settings</a>
   </header>
@@ -41,7 +42,7 @@
       <div class="library-tools"><button type="button" id="connect-library" class="secondary small">Connect device library</button>
       <small id="library-status" role="status"></small></div>
     </aside>
-    <main>
+    <main tabindex="-1">
       <button type="button" class="secondary small back" id="back">← Past sessions</button>
       <p id="placeholder">Loading sessions…</p>
       <article hidden>
@@ -85,6 +86,17 @@
           <button type="button" id="edit-text" data-icon="edit" class="secondary small">Edit lines</button>
           <button type="button" id="save-text" data-icon="check" class="small" hidden>Save fixes</button>
           <button type="button" id="cancel-text" class="secondary small" hidden>Cancel</button>
+        </div>
+        <div id="find-bar" class="find-bar" role="group" aria-label="Searched words in this meeting" hidden>
+          <span id="find-terms" class="find-terms"></span>
+          <output id="find-count" class="find-count"></output>
+          <span id="find-away" class="find-away" hidden></span>
+          <span class="find-steps">
+            <button type="button" id="find-prev" data-icon="up" class="icon-button" aria-label="Previous match" title="Previous match (Shift+Enter in the search box)"></button>
+            <button type="button" id="find-next" data-icon="down" class="icon-button" aria-label="Next match" title="Next match (Enter in the search box)"></button>
+            <span class="find-divider" id="find-divider" aria-hidden="true"></span>
+            <button type="button" id="find-close" data-icon="close" class="icon-button" aria-label="Stop highlighting" title="Stop highlighting"></button>
+          </span>
         </div>
         <form id="names-panel" class="fix-panel" hidden aria-labelledby="names-heading">
           <h3 id="names-heading">Fix names</h3>

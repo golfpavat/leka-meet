@@ -161,3 +161,28 @@ mark.fixed.noted { background: color-mix(in srgb, #e3a008 22%, transparent); bor
 #open-date { position:absolute; inset-block:1px; inset-inline-end:1px; width:34px; min-height:0; display:grid; place-items:center; padding:0; color:var(--fg); background:transparent; border:0; }
 #date-error { grid-column:1 / -1; color:var(--danger); }
 #clear-date[hidden] { display: none; }
+.empty > * + * { margin-top: var(--space-2); }
+.skip-link { z-index: 30; }
+@media (max-width: 720px) { .skip-link { display: none; } } /* one pane at a time: nothing to skip */
+/* The bar stays at the top while the meeting scrolls: keep room for it when the browser scrolls to something. */
+html { scroll-padding-top: 4rem; }
+
+/* ---------- searched words: the highlights, and the bar that counts them and steps through them ---------- */
+:root { --hit-bg: #ffe082; --hit-fg: #1a1a1a; --hit-line: #8a5a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --hit-bg: #fdd663; --hit-fg: #16181d; --hit-line: #7a5600; } }
+:root[data-theme="dark"] { --hit-bg: #fdd663; --hit-fg: #16181d; --hit-line: #7a5600; }
+/* Browsers with the Custom Highlight API paint ranges; the others get the same look with <mark>. */
+::highlight(search-hit) { background-color: var(--hit-bg); color: var(--hit-fg); text-decoration: underline; text-decoration-color: var(--hit-line); }
+::highlight(search-current) { background-color: var(--accent); color: var(--accent-fg); text-decoration-color: var(--accent-fg); }
+mark.search-hit { padding: 0 1px; border-radius: 3px; background: var(--hit-bg); color: var(--hit-fg); text-decoration: underline; text-decoration-color: var(--hit-line); }
+mark.search-hit.current { background: var(--accent); color: var(--accent-fg); text-decoration-color: var(--accent-fg); }
+
+.find-bar { position: sticky; top: 8px; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; padding: 6px 6px 6px 10px; border: 1px solid var(--border-soft); border-radius: var(--radius-m); background: var(--card); box-shadow: 0 2px 10px rgb(0 0 0 / 12%); font-size: .88rem; }
+.find-terms { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.find-term { display: inline-block; max-width: min(18rem, 60vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: var(--radius-s); background: var(--hit-bg); color: var(--hit-fg); font-weight: 600; }
+/* a fixed width for the counter, so stepping through hits never moves the arrows */
+.find-count { display: inline-block; min-width: 4.6rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-away { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); }
+.find-steps { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+.find-bar .icon-button { min-width: 36px; min-height: 36px; color: var(--fg); }
+.find-divider { width: 1px; height: 22px; margin-inline: 4px; background: var(--border-soft); }

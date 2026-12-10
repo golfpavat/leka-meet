@@ -1,3 +1,16 @@
+// The words of a search entry, as typed: [{ text, raw, speaker, date }]. "text" is folded for
+// matching; a date narrows the list to one day and is not a word to find in a meeting.
+export function searchWords(input = '') {
+  const out = [];
+  for (const m of input.matchAll(/(speaker:)?(?:"([^"]*)"|([^\s"]+))/gi)) {
+    const raw = (m[2] ?? m[3] ?? '').trim();
+    const text = normalize(raw);
+    if (!text) continue;
+    out.push({ text, raw, speaker: !!m[1], date: !m[1] && /^\d{4}-\d\d-\d\d$/.test(text) });
+  }
+  return out;
+}
+
 // Dates use the same local calendar as the meeting list, including DST transitions.
 export function searchQuery(input = '', filter = 'all', day = '') {
   let from = 0,
@@ -18,11 +31,9 @@ export function searchQuery(input = '', filter = 'all', day = '') {
   if (filter === 'day' && day) onDay(day);
   const terms = [],
     speakers = [];
-  for (const m of input.matchAll(/(speaker:)?(?:"([^"]*)"|([^\s"]+))/gi)) {
-    const word = normalize(m[2] ?? m[3]);
-    if (!word) continue;
-    if (!m[1] && /^\d{4}-\d\d-\d\d$/.test(word)) onDay(word);
-    else (m[1] ? speakers : terms).push(word);
+  for (const word of searchWords(input)) {
+    if (word.date) onDay(word.text);
+    else (word.speaker ? speakers : terms).push(word.text);
   }
   return { terms, speakers, from, until };
 }
@@ -80,17 +91,81 @@ export function matches(fields, query) {
   );
 }
 
+// `text` folded the way the search folds it (NFC, lower case), with where each of its code
+// units starts and ends in the original. `map` is null when the two line up, as they
+// nearly always do.
+const Segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter() : null;
+export function fold(text) {
+  const lower = text.normalize('NFC').toLowerCase();
+  if (lower.length === text.length && text.normalize('NFC') === text) return { text: lower, map: null };
+  const starts = [],
+    ends = [];
+  let out = '';
+  const add = (piece, start, end) => {
+    out += piece;
+    for (let i = 0; i < piece.length; i++) {
+      starts.push(start);
+      ends.push(end);
+    }
+  };
+  // One character cluster at a time, so composing (e + ́ → é) stays inside one run of the original.
+  if (Segmenter) for (const { segment, index } of Segmenter.segment(text)) add(segment.normalize('NFC').toLowerCase(), index, index + segment.length);
+  else {
+    let index = 0;
+    for (const ch of text) {
+      add(ch.normalize('NFC').toLowerCase(), index, index + ch.length);
+      index += ch.length;
+    }
+  }
+  return { text: out, map: { starts, ends } };
+}
+
+// A summary's Markdown (headings, list markers, bold) would only clutter an excerpt.
+const plain = (value) =>
+  String(value)
+    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/\*\*|__/g, '');
+
+// The character cluster that holds `text[at]`: [start, end), so a cut never splits a letter from its marks.
+function cluster(text, at) {
+  if (!Segmenter) return [at, at];
+  for (const { index, segment } of Segmenter.segment(text)) if (at < index + segment.length) return [index, index + segment.length];
+  return [at, at];
+}
+
+// A little of `text` around [start, end): 30 characters before and 90 after, cut between
+// phrases where the text has spaces, and never inside a character.
+function around(text, start, end) {
+  let from = Math.max(0, start - 30),
+    to = Math.min(text.length, end + 90);
+  if (from > 0) {
+    const space = text.lastIndexOf(' ', start - 1);
+    if (space >= from) from = space + 1;
+    from = cluster(text, from)[0];
+  }
+  if (to < text.length) {
+    const space = text.lastIndexOf(' ', to);
+    if (space > end + 20) to = space;
+    const [clusterStart, clusterEnd] = cluster(text, to);
+    if (clusterStart < to) to = clusterEnd;
+  }
+  return (from ? '…' : '') + text.slice(from, to) + (to < text.length ? '…' : '');
+}
+
 export function excerpt(session, query) {
   for (const term of query.terms) {
+    // Look in the folded text, then cut the original at the matching places: the raw text
+    // can be another length (decomposed characters), which would cut beside the word.
     const sample = (label, value) => {
-      const pos = normalize(value).indexOf(term);
-      return pos < 0
-        ? null
-        : label +
-            ' · ' +
-            String(value)
-              .slice(Math.max(0, pos - 30), pos + 90)
-              .replace(/\s+/g, ' ');
+      const text = plain(value)
+        .replace(/\s+/g, ' ')
+        .trim();
+      const f = fold(text);
+      const at = f.text.indexOf(term);
+      if (at < 0) return null;
+      const start = f.map ? f.map.starts[at] : at;
+      const end = f.map ? f.map.ends[at + term.length - 1] : at + term.length;
+      return label + ' · ' + around(text, start, end);
     };
     const summary = sample('Summary', session.summary || '');
     if (summary) return summary;
@@ -105,7 +180,7 @@ export function excerpt(session, query) {
         const start = Number.isFinite(offset) && offset > 0 ? offset : clock && Number.isFinite(t0) ? Math.max(0, clock - t0) : 0;
         const sec = Number.isFinite(start) ? Math.floor(Math.max(0, start) / 1000) : 0;
         const hit = sample(
-          Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + ' ' + (line.speaker || ''),
+          (Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + ' ' + (line.speaker || '')).trim(),
           line.text
         );
         if (hit) return hit;

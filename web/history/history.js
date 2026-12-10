@@ -12,6 +12,8 @@ import { speakersOf, stepsForFixes, countTerm, fixedPieces } from '../lib/correc
 import { fillLanguageSelect, languageLabel } from '../lib/languages.js';
 import { profileText, settingsAiText } from '../lib/ai-profiles.js';
 import { sessionsFromFiles, sessionsFromDirectory, sessionsFromJsonFiles } from '../lib/saved-sessions.js';
+import { searchWords } from '../lib/archive-search.js';
+import { createFindBar } from './find-bar.js';
 // set a button's text and keep its icon
 const label = (el, text) => { el.textContent = text; applyIcons(el.parentElement || document); };
 // the copy button keeps a small caret when it opens the format menu
@@ -34,6 +36,19 @@ const languageChoice = new Map(); // session id -> summary language picked here 
 const aiChoice = new Map();       // session id -> saved model picked here ('' = Settings' provider)
 let contentSig = '';               // what #content shows now (see content())
 let editing = null;                // { id, view } while lines are being corrected
+// The searched words, highlighted in the open meeting (history/find-bar.js).
+const findBar = createFindBar({ onView: (name) => { view = name; render(); } });
+// What the search box asks for, as words to highlight: its text and its speaker names,
+// plus each one as typed, to show in the bar.
+function findWords() {
+  const words = searchWords($('search').value).filter((word) => !word.date);
+  if (!words.length) return null;
+  return {
+    terms: words.filter((word) => !word.speaker).map((word) => word.text),
+    speakers: words.filter((word) => word.speaker).map((word) => word.text),
+    chips: words.map((word) => `${word.speaker ? 'speaker: ' : ''}“${word.raw}”`),
+  };
+}
 
 async function send(type, fields = {}) {
   const reply = await api.runtime.sendMessage({ type, ...fields });
@@ -72,12 +87,16 @@ function list() {
   const visible = rows;
   $('count').textContent = visible.length + (nextPage ? '+' : '');
   $('more-results').hidden = !nextPage;
+  // the list's highlights go with the bar's: closing the bar turns both off for this search
+  const words = findBar.isDismissed($('search').value) ? null : findWords();
+  const found = []; // the title and excerpt of each row: painted once the rows are in the page
   const entries = visible.map(s => {
     const row = el('div', null, 'session-row');
     const heading = el('div', null, 'session-heading');
     const b = el('button', null, 'session'); b.type = 'button'; b.dataset.session = s.id;
     b.setAttribute('aria-current', String(selected === s.id));
-    b.append(el('strong', title(s)));
+    const name = el('strong', title(s));
+    b.append(name);
     const pen = el('button', null, 'edit-session');
     pen.type = 'button'; pen.dataset.editSession = s.id;
     pen.title = busy(s) ? 'Editing is available when recording and processing finish' : 'Edit session';
@@ -88,17 +107,15 @@ function list() {
     pen.addEventListener('click', () => openSessionEditor(s));
     heading.append(b, pen);
     row.append(heading, el('small', timing(s)));
-    if (s.excerpt) row.append(el('small', s.excerpt, 'search-excerpt'));
+    const snippet = s.excerpt ? el('small', s.excerpt, 'search-excerpt') : null;
+    if (snippet) row.append(snippet);
     const badges = el('span', null, 'badges');
     for (const label of [s.hasSummary && 'Summary', s.segmentCount && 'Transcript ' + s.segmentCount, s.hasRecording && 'Audio', status(s)]) {
       if (label) badges.append(el('span', label, 'badge'));
     }
     if (badges.childElementCount) row.append(badges);
-    bind(b, async () => {
-      history.pushState(null, '', '#' + encodeURIComponent(s.id));
-      await openSession(s.id, true);
-      return false;
-    });
+    if (words) found.push(name, snippet);
+    bind(b, () => openRow(s));
     // Anywhere in the card opens the session; only the edit button keeps its own action.
     row.addEventListener('click', (e) => {
       if (e.target.closest('.edit-session') || e.target.closest('.session')) return;
@@ -106,9 +123,29 @@ function list() {
     });
     return row;
   });
-  $('sessions').replaceChildren(...(entries.length ? entries : [el('p', ($('search').value || $('date-day').value) ? 'No meetings match this search.' : `No meetings yet. Start one from the ${APP_NAME} panel on your Google Meet or Teams tab; it shows up here when it ends. Have a backup or a saved folder? Press “Import” or “Load from folder”.`, 'empty')]));
+  $('sessions').replaceChildren(...(entries.length ? entries : [emptyList()]));
+  findBar.inList(found, words);
   if (focused) $('sessions').querySelector(`[data-session="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   if (focusedEdit) focusSessionEditorButton(focusedEdit);
+}
+// Opens a meeting from the list and moves focus to its title.
+async function openRow(s) {
+  history.pushState(null, '', '#' + encodeURIComponent(s.id));
+  await openSession(s.id, true);
+  return false;
+}
+// No meetings to list: say why, and offer the way out when a filter is the cause.
+function emptyList() {
+  const text = $('search').value.trim(), day = $('date-day').value;
+  if (!text && !day) return el('p', `No meetings yet. Start one from the ${APP_NAME} panel on your Google Meet or Teams tab; it shows up here when it ends. Have a backup or a saved folder? Press “Import” or “Load from folder”.`, 'empty');
+  const box = el('div', null, 'empty');
+  box.append(el('p', day ? `No meetings on ${day} match this search.` : 'No meetings match this search.'));
+  if (day) {
+    const clear = el('button', 'Search all dates', 'secondary small'); clear.type = 'button';
+    clear.addEventListener('click', () => $('clear-date').click());
+    box.append(clear);
+  } else box.append(el('p', 'Try fewer words, a date like 2026-12-09, or a speaker like speaker:“Mali”.', 'hint'));
+  return box;
 }
 
 const dialog = $('session-editor');
@@ -444,7 +481,8 @@ function content() {
 function render() {
   const s = current;
   const locked = busy(s) || ingesting === s.id;
-  $('title').textContent = title(s);
+  const heading = title(s);
+  if ($('title').textContent !== heading) $('title').textContent = heading; // a new text node would lose its search highlight
   $('source').textContent = s.source === SOURCE.TAB_AUDIO ? 'Tab audio' : 'Meet captions';
   $('date').textContent = timing(s);
   // saved to the output folder: open that folder instead of downloading copies
@@ -479,6 +517,11 @@ function render() {
   $('template').disabled = locked;
   fixTools(locked);
   content();
+  findBar.update({
+    query: $('search').value, words: findWords(), session: s, view,
+    key: JSON.stringify([s.id, view, contentSig, heading]), // what the meeting shows now
+    roots: editing ? null : [$('title'), $('content')], // none while the lines are being edited
+  });
 }
 // A narrow menu can cut its text short: the tooltip shows all of it.
 function fullTitle(select) { const o = select.selectedOptions[0]; select.title = o ? (o.title || o.textContent) : ''; }
@@ -714,6 +757,18 @@ bind($('delete'), async () => {
 for (const b of document.querySelectorAll('[data-view]')) bind(b, () => {
   view = b.dataset.view; render(); return false;
 });
+// The bar under the fix tools: step through the searched words, or stop highlighting them.
+bind($('find-prev'), () => { findBar.step(-1); return false; });
+bind($('find-next'), () => { findBar.step(1); return false; });
+bind($('find-close'), () => {
+  findBar.dismiss($('search').value);
+  list(); // the list's highlights go with the bar's
+  // its button goes away with the bar: leave focus somewhere useful
+  ($('search').getClientRects().length ? $('search') : $('title')).focus({ preventScroll: true });
+  return false;
+});
+// Keyboard users skip the list: focus moves to the open meeting.
+$('skip-to-meeting').addEventListener('click', () => (article.hidden ? document.querySelector('main') : $('title')).focus());
 bind($('fix-names'), () => {
   if ($('names-panel').hidden) openNames(); else closeNames();
   return false;
@@ -885,6 +940,12 @@ function searchChanged() {
   searchTimer=setTimeout(()=>refresh().catch(fb.showError),45);
 }
 $('search').addEventListener('input',searchChanged);
+// Enter steps through the searched words; with nothing to step through, it opens the first meeting.
+$('search').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  if (!findBar.step(e.shiftKey ? -1 : 1) && rows[0]) openRow(rows[0]).catch(fb.showError);
+});
 // Native date editors localize their visible order. Share the calendar's ISO value with the text field.
 const dateText = $('date-text'), calendar = $('date-day');
 function dateChanged() {
