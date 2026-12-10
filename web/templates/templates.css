@@ -1,10 +1,11 @@
 /* Summary templates page: built on the Past sessions layout (history.css). */
-.intro { color: var(--muted); font-size: .9rem; margin: 10px 0 18px; }
+.intro { color: var(--muted); font-size: .9rem; margin: 10px 0 18px; max-width: 44ch; }
 #templates { display: grid; gap: var(--space-2); }
 #templates .group { font-size: .78rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 12px 12px 0; }
 #templates .group:first-child { margin-top: 0; }
+.badge { border-radius: 999px; padding: 1px 9px; }
 .badge.default { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-/* Template list: bordered cards, not filled buttons; the current one gets a quiet accent edge. */
+/* Template list: quiet cards; the current one gets an accent edge and tint. */
 #templates .session {
   position: relative;
   display: grid;
@@ -15,43 +16,61 @@
   text-align: start;
   font-weight: inherit;
   color: var(--fg);
-  background: var(--card);
+  background: var(--bg);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-m);
+  transition: border-color var(--t-ui, .15s) var(--ease-out, ease), background-color var(--t-ui, .15s) var(--ease-out, ease);
 }
 #templates .session small { color: var(--muted); font-weight: 400; }
-#templates .session:hover { border-color: var(--border); }
-#templates .session[aria-current="true"] { background: var(--card); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-.new { margin-top: 16px; }
+#templates .session:hover { border-color: var(--border); background: color-mix(in srgb, var(--fg) 3%, var(--bg)); }
+#templates .session[aria-current="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+.new { width: 100%; justify-content: center; margin-top: 14px; }
 #description { color: var(--muted); margin-bottom: 20px; }
 
-.sections { margin: 26px 0 0; padding-inline-start: 1.3rem; display: grid; gap: 16px; }
+/* ---------- read-only template ---------- */
+#kind { font-size: .78rem; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+#view .actions { margin-top: 18px; }
+.template-instruction { display: grid; gap: 2px; margin-top: 26px; padding: var(--space-3) var(--space-4); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius-m); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+.template-instruction strong { font-size: .78rem; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); }
+.template-instruction span { white-space: pre-wrap; }
+.template-instruction:not([hidden]) + .sections { margin-top: var(--space-3); }
+.sections { counter-reset: section; list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: var(--space-3); }
+.sections li { counter-increment: section; position: relative; padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + 30px); border: 1px solid var(--border-soft); border-radius: var(--radius-m); background: var(--card); }
+.sections li::before { content: counter(section); position: absolute; inset-block-start: var(--space-3); inset-inline-start: var(--space-3); inline-size: 22px; block-size: 22px; display: grid; place-items: center; border: 1px solid var(--border-soft); border-radius: 50%; background: var(--bg); color: var(--muted); font-size: .75rem; font-weight: 700; }
 .sections h3 { font-size: 1.02rem; margin: 0 0 4px; }
 .sections p { color: var(--muted); }
 
-#editor { max-width: 850px; margin-inline: auto; }
+/* ---------- editor ---------- */
+#editor { max-width: 850px; margin-inline: auto; padding: clamp(18px, 3vw, 30px); border: 1px solid var(--border-soft); border-radius: var(--radius-m); background: var(--card); }
 #editor h2 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); letter-spacing: -.04em; margin: 0 0 22px; }
-#editor .field { margin-bottom: 16px; }
+#editor .field { margin-bottom: 18px; }
+#editor .field > label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-block-end: 6px; font-weight: 600; }
 #editor .field input { width: 100%; box-sizing: border-box; }
 .optional { color: var(--muted); font-weight: 400; }
-#editor fieldset { border: 1px solid var(--border-soft); border-radius: 10px; padding: 14px 16px 16px; margin: 8px 0 20px; }
+#editor ::placeholder { color: var(--muted); opacity: .75; }
+#editor fieldset { border: 1px solid var(--border-soft); border-radius: var(--radius-m); padding: 16px; margin: 8px 0 22px; }
 #editor legend { font-weight: 650; padding: 0 6px; }
+#editor fieldset > .hint { margin-bottom: 14px; }
 .rows { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 12px; counter-reset: row; }
-.row-item { counter-increment: row; position: relative; display: grid; gap: 10px; border: 1px solid var(--border-soft); border-radius: 8px; padding: 12px 12px 12px 40px; background: var(--card); }
-.row-item::before { content: counter(row); position: absolute; left: 14px; top: 13px; font-weight: 700; color: var(--muted); }
-.row-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 13rem); gap: 10px 12px; }
-.row-fields label { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; }
-.row-fields label > span { color: var(--muted); }
+.row-item { counter-increment: row; position: relative; display: grid; gap: 10px; padding: 14px 14px 14px 44px; border: 1px solid var(--border-soft); border-radius: var(--radius-m); background: var(--bg); }
+.row-item::before { content: counter(row); position: absolute; inset-block-start: 14px; inset-inline-start: 13px; inline-size: 20px; block-size: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--card); color: var(--muted); font-size: .75rem; font-weight: 700; }
+.row-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 13rem); gap: 12px; }
+.row-fields label { display: grid; gap: 5px; font-size: .82rem; font-weight: 600; }
+.row-fields label > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--muted); }
 .row-fields input, .row-fields select, .row-fields textarea { width: 100%; box-sizing: border-box; font-weight: 400; }
 .f-instruction { grid-column: 1 / -1; }
-.row-fields textarea { resize: vertical; min-height: 2.6em; }
+#editor textarea { width: 100%; box-sizing: border-box; min-height: 3.2rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--bg); color: var(--fg); font: inherit; resize: vertical; transition: border-color var(--t-ui, .15s) var(--ease-out, ease); }
+#editor textarea:hover { border-color: var(--fg); }
 .row-tools { display: flex; gap: 6px; justify-content: flex-end; }
 .row-tools button { min-height: 32px; padding: 2px 10px; }
-.editor-actions { align-items: center; }
+.editor-actions { align-items: center; gap: 8px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-soft); }
 .editor-actions #delete { margin: 0 0 0 auto; }
+.count { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--muted); font-size: .76rem; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.count.over { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); font-weight: 600; }
 @media (max-width: 720px) {
   .row-fields { grid-template-columns: 1fr; }
-  #editor { padding-bottom: 32px; }
+  #editor { padding: 16px; }
+  #editor h2 { font-size: 1.5rem; }
 }
 
 /* Back to Past sessions sits above the template; the narrow list view keeps it in the header */

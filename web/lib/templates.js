@@ -113,7 +113,8 @@ export const BUILT_IN_TEMPLATES = Object.freeze([
 ]);
 
 export const DEFAULT_TEMPLATE_ID = 'standard';
-export const LIMITS = Object.freeze({ name: 60, description: 160, sections: 12, title: 60, instruction: 300, custom: 30 });
+// Generous storage safety caps; the editor shows softer word recommendations.
+export const LIMITS = Object.freeze({ name: 120, description: 300, sections: 12, title: 120, instruction: 2000, custom: 30 });
 
 const clip = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -127,6 +128,7 @@ export function sanitizeTemplate(t) {
     id: typeof t?.id === 'string' && /^custom-[\w-]{1,64}$/.test(t?.id || '') ? t.id : `custom-${crypto.randomUUID()}`,
     name: clip(t?.name, LIMITS.name) || 'My template',
     description: clip(t?.description, LIMITS.description),
+    instruction: clip(t?.instruction, LIMITS.instruction),
     sections,
     custom: true,
   };
@@ -165,16 +167,17 @@ export function resolveTemplate(id, custom = []) {
   return all.find((t) => t.id === id) || all.find((t) => t.id === DEFAULT_TEMPLATE_ID);
 }
 
-// The instructions the AI gets for a template.
+// The instructions the AI gets for a template: the template's own instruction first, then the sections.
 export function templateInstructions(template) {
   const lines = template.sections.map((x, i) =>
     `${i + 1}. "## ${x.title}" as ${SECTION_FORMATS[x.format] || SECTION_FORMATS.list}${x.instruction ? `: ${x.instruction}` : '.'}`);
-  return `Write the notes in markdown with exactly these sections, in this order, each starting with its "## " heading:\n${lines.join('\n')}\n` +
+  const intro = template.instruction ? `${template.instruction}\n\n` : '';
+  return `${intro}Write the notes in markdown with exactly these sections, in this order, each starting with its "## " heading:\n${lines.join('\n')}\n` +
     'If the meeting gave nothing for a section, write "None mentioned." under it. Do not add other sections.';
 }
 
 // ---- backup: export the user's own templates, import them after a reinstall ----
-const sameContent = (a, b) => JSON.stringify([a.name, a.description, a.sections]) === JSON.stringify([b.name, b.description, b.sections]);
+const sameContent = (a, b) => JSON.stringify([a.name, a.description, a.instruction, a.sections]) === JSON.stringify([b.name, b.description, b.instruction, b.sections]);
 
 // The "Export" file: { app, kind, exportedAt, default, templates }.
 export function templatesBackup(settings, now = new Date()) {

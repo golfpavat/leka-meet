@@ -80,20 +80,17 @@ export function createFindBar({ onView } = {}) {
     all.clear();
     for (const hit of [...listed, ...hits]) all.add(hit);
   }
-  // Midway down the window, clear of the bar, which stays at the top.
-  function reveal(i) {
-    const r = hits[i].getBoundingClientRect();
-    const box = bar.getBoundingClientRect();
-    const sticky = parseFloat(getComputedStyle(bar).top) || 0;
-    const under = box.top <= sticky + 1 ? box.bottom + 8 : 0; // the bar covers the top of the window once it sticks
-    if (r.height > 0 && r.top >= under && r.bottom <= innerHeight) return; // already in view: let the page stay still
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.scrollTo({ top: Math.max(0, r.top + r.height / 2 + scrollY - innerHeight / 2), behavior: reduce ? 'auto' : 'smooth' });
-  }
   const inView = (hit) => {
     const r = hit.getBoundingClientRect();
     return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
   };
+  // Midway down the window, only when the hit is not in view already.
+  function reveal(i) {
+    if (inView(hits[i])) return; // already in view: let the page stay still
+    const r = hits[i].getBoundingClientRect();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: Math.max(0, r.top + r.height / 2 + scrollY - innerHeight / 2), behavior: reduce ? 'auto' : 'smooth' });
+  }
 
   // Paints hit `i` as the current one and counts them; -1 when none is current.
   function setActive(i, show) {

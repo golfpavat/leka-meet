@@ -12,6 +12,24 @@ const label = (el, text) => { el.textContent = text; applyIcons(el.parentElement
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, className) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (className) n.className = className; return n; };
 const mobile = matchMedia('(max-width: 720px)');
+// Lengths are not enforced in the editor: these are guidance only.
+const RECOMMENDED = Object.freeze({ name: 10, description: 30, templateInstruction: 60, title: 10, instruction: 60 });
+const words = (text) => (text.trim() ? text.trim().split(/\s+/).length : 0);
+function setCount(input, counter, max) {
+  if (!input || !counter) return;
+  const n = words(input.value);
+  counter.textContent = `${n} ${n === 1 ? 'word' : 'words'} · recommended max ${max}`;
+  counter.classList.toggle('over', n > max);
+}
+function updateCounts() {
+  setCount($('t-name'), $('count-name'), RECOMMENDED.name);
+  setCount($('t-description'), $('count-description'), RECOMMENDED.description);
+  setCount($('t-instruction'), $('count-instruction'), RECOMMENDED.templateInstruction);
+  for (const li of $('rows').children) {
+    setCount(li.querySelector('.r-title'), li.querySelector('.r-count-title'), RECOMMENDED.title);
+    setCount(li.querySelector('.r-instruction'), li.querySelector('.r-count-instruction'), RECOMMENDED.instruction);
+  }
+}
 const fb = createFeedback({ errorsEl: $('errors'), announce: (t) => { $('announce').textContent = t; } });
 const bind = (button, fn) => button.addEventListener('click', () => fb.act(button, fn));
 async function send(type, fields = {}) {
@@ -92,6 +110,9 @@ function renderView() {
   $('kind').textContent = t.custom ? 'Your template' : 'Built-in template';
   $('name').textContent = t.name;
   $('description').textContent = t.description || '';
+  const note = $('template-instruction');
+  note.hidden = !t.instruction;
+  note.replaceChildren(...(t.instruction ? [el('strong', 'Instructions for the AI'), el('span', t.instruction)] : []));
   const isDefault = t.id === defaultId();
   label($('make-default'), isDefault ? 'Default for new summaries' : 'Use by default');
   $('make-default').disabled = isDefault;
@@ -114,7 +135,7 @@ bind($('copy'), async () => {
 bind($('edit'), async () => startEditor(resolveTemplate(selected, custom())));
 bind($('new'), async () => {
   if (editing && !confirmLeave()) return;
-  startEditor({ id: null, name: '', description: '', sections: [{ title: 'Summary', format: 'paragraph', instruction: 'What the meeting was about, in two to four sentences.' }, { title: '', format: 'list', instruction: '' }] });
+  startEditor({ id: null, name: '', description: '', instruction: '', sections: [{ title: 'Summary', format: 'paragraph', instruction: 'What the meeting was about, in two to four sentences.' }, { title: '', format: 'list', instruction: '' }] });
 });
 
 // ---------- editor ----------
@@ -128,10 +149,12 @@ function startEditor(t) {
   $('editor-title').textContent = t.id ? 'Edit template' : 'New template';
   $('t-name').value = t.name || '';
   $('t-description').value = t.description || '';
+  $('t-instruction').value = t.instruction || '';
   $('rows').replaceChildren(...(t.sections || []).map(row));
   $('delete').hidden = !t.id;
   label($('delete'), 'Delete template');
   updateRowTools();
+  updateCounts();
   document.body.classList.add('detail');
   $('t-name').focus();
 }
@@ -159,8 +182,8 @@ const dirty = () => {
   deleteArmed = false;
   label($('delete'), 'Delete template');
 };
-$('editor').addEventListener('input', dirty);
-$('add-row').addEventListener('click', () => { const li = row(); $('rows').append(li); updateRowTools(); dirty(); li.querySelector('.r-title').focus(); });
+$('editor').addEventListener('input', () => { dirty(); updateCounts(); });
+$('add-row').addEventListener('click', () => { const li = row(); $('rows').append(li); updateRowTools(); updateCounts(); dirty(); li.querySelector('.r-title').focus(); });
 
 function readEditor() {
   const name = $('t-name').value.trim();
@@ -174,7 +197,7 @@ function readEditor() {
   if (blank >= 0) throw feedbackError('A section needs a heading', [`Section ${blank + 1} has instructions but no heading.`], '', { field: $('rows').children[blank].querySelector('.r-title') });
   const kept = sections.filter((x) => x.title);
   if (!kept.length) throw feedbackError('Add at least one section', ['Give it a heading, like “Decisions”.'], '', { field: $('rows').querySelector('.r-title') });
-  return { name, description: $('t-description').value.trim(), sections: kept };
+  return { name, description: $('t-description').value.trim(), instruction: $('t-instruction').value.trim(), sections: kept };
 }
 $('editor').addEventListener('submit', (e) => { e.preventDefault(); fb.act($('save'), async () => {
   const t = readEditor();

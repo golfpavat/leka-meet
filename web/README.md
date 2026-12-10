@@ -128,7 +128,7 @@ See `### Modern Web Guidance` in the delivery notes.
 
 Past sessions keeps all meetings and available original recordings until you delete them or run out of disk space. Search by meeting title, code, speaker, summary or transcript. Enter a local date such as `2026-12-09`, combine words with a date, or use the **Meeting date** calendar picker. To restrict a name to the speaker field, enter `speaker:"Mali Arun"`. Thai text is searchable. Audio bytes are never indexed.
 
-The searched words are highlighted in the list and in the meeting you open. The bar under **Fix words** counts them and steps through them with its arrows; **Enter** and **Shift+Enter** in the search box do the same. Its **×** stops the highlighting until the search changes.
+The searched words are highlighted in the list and in the meeting you open. The bar next to **Fix words** counts them and steps through them with its arrows; **Enter** and **Shift+Enter** in the search box do the same. Its **×** stops the highlighting until the search changes.
 
 With the updated Bun helper installed, choosing an auto-save directory automatically connects the meeting library. If you already chose a folder, allow read/write access when Chrome asks. The root contains `meetings.sqlite` alongside the individual meeting folders. It includes **all archived meetings and original recordings** on this device. Choose a folder whose sharing settings are appropriate for that history.
 

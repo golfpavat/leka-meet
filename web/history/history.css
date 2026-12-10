@@ -164,8 +164,6 @@ mark.fixed.noted { background: color-mix(in srgb, #e3a008 22%, transparent); bor
 .empty > * + * { margin-top: var(--space-2); }
 .skip-link { z-index: 30; }
 @media (max-width: 720px) { .skip-link { display: none; } } /* one pane at a time: nothing to skip */
-/* The bar stays at the top while the meeting scrolls: keep room for it when the browser scrolls to something. */
-html { scroll-padding-top: 4rem; }
 
 /* ---------- searched words: the highlights, and the bar that counts them and steps through them ---------- */
 :root { --hit-bg: #ffe082; --hit-fg: #1a1a1a; --hit-line: #8a5a00; }
@@ -177,12 +175,13 @@ html { scroll-padding-top: 4rem; }
 mark.search-hit { padding: 0 1px; border-radius: 3px; background: var(--hit-bg); color: var(--hit-fg); text-decoration: underline; text-decoration-color: var(--hit-line); }
 mark.search-hit.current { background: var(--accent); color: var(--accent-fg); text-decoration-color: var(--accent-fg); }
 
-.find-bar { position: sticky; top: 8px; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; padding: 6px 6px 6px 10px; border: 1px solid var(--border-soft); border-radius: var(--radius-m); background: var(--card); box-shadow: 0 2px 10px rgb(0 0 0 / 12%); font-size: .88rem; }
+/* Next to Fix words: a compact bar in the corrections row (it wraps onto its own line when the row is full). */
+.find-bar { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 2px 4px 2px 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-s); background: var(--bg); font-size: .85rem; }
 .find-terms { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .find-term { display: inline-block; max-width: min(18rem, 60vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: var(--radius-s); background: var(--hit-bg); color: var(--hit-fg); font-weight: 600; }
 /* a fixed width for the counter, so stepping through hits never moves the arrows */
 .find-count { display: inline-block; min-width: 4.6rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .find-away { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); }
-.find-steps { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
-.find-bar .icon-button { min-width: 36px; min-height: 36px; color: var(--fg); }
-.find-divider { width: 1px; height: 22px; margin-inline: 4px; background: var(--border-soft); }
+.find-steps { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; }
+.find-bar .icon-button { min-width: 32px; min-height: 32px; padding: 0; color: var(--fg); }
+.find-divider { width: 1px; height: 18px; margin-inline: 4px; background: var(--border-soft); }

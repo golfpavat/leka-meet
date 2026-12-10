@@ -39,13 +39,15 @@
           <button type="button" id="copy" data-icon="copy" class="secondary">Make a copy to edit</button>
           <button type="button" id="edit" class="secondary">Edit</button>
         </div>
+        <div id="template-instruction" class="template-instruction" hidden></div>
         <ol id="sections" class="sections"></ol>
       </article>
 
       <form id="editor" hidden novalidate>
         <h2 id="editor-title" tabindex="-1">New template</h2>
-        <div class="field"><label for="t-name">Name</label><input id="t-name" maxlength="60" required placeholder="e.g. Design review"></div>
-        <div class="field"><label for="t-description">What it's for <span class="optional">(optional)</span></label><input id="t-description" maxlength="160" placeholder="e.g. Feedback on designs, open questions and follow-ups"></div>
+        <div class="field"><label for="t-name">Name <span class="count" id="count-name"></span></label><input id="t-name" type="text" required placeholder="e.g. Design review"></div>
+        <div class="field"><label for="t-description">What it's for <span class="optional">(optional)</span> <span class="count" id="count-description"></span></label><input id="t-description" type="text" placeholder="e.g. Feedback on designs, open questions and follow-ups"></div>
+        <div class="field"><label for="t-instruction">Instructions for the AI <span class="optional">(optional)</span> <span class="count" id="count-instruction"></span></label><textarea id="t-instruction" rows="3" placeholder="e.g. Keep the whole summary under 300 words and put decisions first."></textarea><p class="hint">Sent before the sections: use it to set tone, length or what to focus on.</p></div>
         <fieldset>
           <legend>Sections, in order</legend>
           <p class="hint">Each section becomes a heading in the summary. Tell the AI what to put under it.</p>
@@ -63,11 +65,11 @@
   <template id="row-template">
     <li class="row-item">
       <div class="row-fields">
-        <label class="f-title"><span>Heading</span><input class="r-title" maxlength="60" placeholder="e.g. Decisions"></label>
+        <label class="f-title"><span>Heading <span class="count r-count-title"></span></span><input class="r-title" type="text" placeholder="e.g. Decisions"></label>
         <label class="f-format"><span>Written as</span>
           <select class="r-format"><option value="list">A bulleted list</option><option value="paragraph">A short paragraph</option><option value="line">A single line</option></select>
         </label>
-        <label class="f-instruction"><span>What goes here</span><textarea class="r-instruction" rows="2" maxlength="300" placeholder="e.g. Each decision and the reason given"></textarea></label>
+        <label class="f-instruction"><span>What goes here <span class="count r-count-instruction"></span></span><textarea class="r-instruction" rows="2" placeholder="e.g. Each decision and the reason given"></textarea></label>
       </div>
       <div class="row-tools">
         <button type="button" class="secondary small r-up" aria-label="Move up">↑</button>

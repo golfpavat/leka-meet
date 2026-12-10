@@ -83,20 +83,20 @@
         <div class="fix-tools" role="group" aria-label="Corrections">
           <button type="button" id="fix-names" data-icon="people" class="secondary small" aria-expanded="false" aria-controls="names-panel">Fix names</button>
           <button type="button" id="fix-text" data-icon="clean" class="secondary small" aria-expanded="false" aria-controls="term-panel">Fix words</button>
+          <div id="find-bar" class="find-bar" role="group" aria-label="Searched words in this meeting" hidden>
+            <span id="find-terms" class="find-terms"></span>
+            <output id="find-count" class="find-count"></output>
+            <span id="find-away" class="find-away" hidden></span>
+            <span class="find-steps">
+              <button type="button" id="find-prev" data-icon="up" class="icon-button" aria-label="Previous match" title="Previous match (Shift+Enter in the search box)"></button>
+              <button type="button" id="find-next" data-icon="down" class="icon-button" aria-label="Next match" title="Next match (Enter in the search box)"></button>
+              <span class="find-divider" id="find-divider" aria-hidden="true"></span>
+              <button type="button" id="find-close" data-icon="close" class="icon-button" aria-label="Stop highlighting" title="Stop highlighting"></button>
+            </span>
+          </div>
           <button type="button" id="edit-text" data-icon="edit" class="secondary small">Edit lines</button>
           <button type="button" id="save-text" data-icon="check" class="small" hidden>Save fixes</button>
           <button type="button" id="cancel-text" class="secondary small" hidden>Cancel</button>
-        </div>
-        <div id="find-bar" class="find-bar" role="group" aria-label="Searched words in this meeting" hidden>
-          <span id="find-terms" class="find-terms"></span>
-          <output id="find-count" class="find-count"></output>
-          <span id="find-away" class="find-away" hidden></span>
-          <span class="find-steps">
-            <button type="button" id="find-prev" data-icon="up" class="icon-button" aria-label="Previous match" title="Previous match (Shift+Enter in the search box)"></button>
-            <button type="button" id="find-next" data-icon="down" class="icon-button" aria-label="Next match" title="Next match (Enter in the search box)"></button>
-            <span class="find-divider" id="find-divider" aria-hidden="true"></span>
-            <button type="button" id="find-close" data-icon="close" class="icon-button" aria-label="Stop highlighting" title="Stop highlighting"></button>
-          </span>
         </div>
         <form id="names-panel" class="fix-panel" hidden aria-labelledby="names-heading">
           <h3 id="names-heading">Fix names</h3>
