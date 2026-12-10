@@ -28,8 +28,8 @@ function open() {
     conn.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS meetings(id TEXT PRIMARY KEY, time INTEGER, row TEXT, body BLOB);
       CREATE INDEX IF NOT EXISTS meeting_date ON meetings(time DESC,id DESC);
-      CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(heading,names,summary,transcript,tokenize='trigram');
-      CREATE VIRTUAL TABLE IF NOT EXISTS shorts USING fts5(tokens);
+      CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(heading,names,summary,transcript,tokenize='trigram',columnsize=0);
+      CREATE VIRTUAL TABLE IF NOT EXISTS shorts USING fts5(tokens,columnsize=0);
       CREATE TABLE IF NOT EXISTS recordings(id TEXT PRIMARY KEY,meta TEXT,size INTEGER,version TEXT);
       CREATE TABLE IF NOT EXISTS chunks(id TEXT,part INTEGER,bytes BLOB,PRIMARY KEY(id,part)) WITHOUT ROWID;
       CREATE TEMP TABLE incoming(part INTEGER PRIMARY KEY,bytes BLOB);`);
@@ -40,6 +40,7 @@ function open() {
         .some((c) => c.name === 'revision')
     )
       conn.exec("ALTER TABLE meetings ADD COLUMN revision TEXT DEFAULT '1'");
+    dropColumnSizes(conn);
     conn.exec("PRAGMA trusted_schema=OFF");
     sync.initialize(conn);
     db = conn;
@@ -49,6 +50,27 @@ function open() {
     throw e;
   }
 }
+// Older libraries kept a size for each FTS column. Nothing here reads it (no bm25 ranking,
+// highlight or snippet), and dropping it saves space. FTS options can't change in place, so the
+// text is copied into new tables, the old ones are dropped and the new ones take their names,
+// all in one transaction: an interrupted migration leaves the library as it was.
+function dropColumnSizes(conn) {
+  const has = (name) =>
+    /columnsize\s*=\s*0/.test(conn.query('SELECT sql FROM sqlite_master WHERE name=?').get(name)?.sql || '');
+  if (has('words') && has('shorts')) return;
+  conn
+    .transaction(() => {
+      conn.exec(`CREATE VIRTUAL TABLE words_new USING fts5(heading,names,summary,transcript,tokenize='trigram',columnsize=0);
+        CREATE VIRTUAL TABLE shorts_new USING fts5(tokens,columnsize=0);
+        INSERT INTO words_new(rowid,heading,names,summary,transcript) SELECT rowid,heading,names,summary,transcript FROM words;
+        INSERT INTO shorts_new(rowid,tokens) SELECT rowid,tokens FROM shorts;
+        DROP TABLE words; DROP TABLE shorts;
+        ALTER TABLE words_new RENAME TO words;
+        ALTER TABLE shorts_new RENAME TO shorts;`);
+    })
+    .immediate();
+}
+
 const smallToken = (str) => 'x' + Buffer.from(str).toString('hex');
 function shortWords(fields) {
   const keys = new Set();
