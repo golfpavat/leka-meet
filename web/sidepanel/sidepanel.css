@@ -434,6 +434,8 @@ body[data-setup="on"] #ready-card, body[data-setup="on"] #recent { display: none
 .helper-setup[hidden] { display: none; }
 .helper-setup summary { cursor: pointer; font-weight: 600; }
 .helper-setup a { color: var(--accent); }
-.helper-setup ol { margin: 0.5rem 0 0; padding-inline-start: 1.25rem; display: grid; gap: 0.4rem; }
+.helper-setup ol { margin: 0.5rem 0 0; padding-inline-start: 1.25rem; }
+/* only when open: a display set here would show the list inside a closed <details> */
+.helper-setup[open] ol { display: grid; gap: 0.4rem; }
 .copy-line { display: flex; gap: 0.5rem; align-items: center; margin-block-start: 0.35rem; }
 .copy-line code { flex: 1; min-width: 0; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(127,127,127,.14); font-size: 0.8rem; overflow-wrap: anywhere; user-select: all; }

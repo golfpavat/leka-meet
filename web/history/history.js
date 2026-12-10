@@ -14,6 +14,7 @@ import { profileText, settingsAiText } from '../lib/ai-profiles.js';
 import { sessionsFromFiles, sessionsFromDirectory, sessionsFromJsonFiles } from '../lib/saved-sessions.js';
 import { searchWords } from '../lib/archive-search.js';
 import { createFindBar } from './find-bar.js';
+import { attachHelperSetup } from '../sidepanel/helper-setup.js';
 // set a button's text and keep its icon
 const label = (el, text) => { el.textContent = text; applyIcons(el.parentElement || document); };
 // the copy button keeps a small caret when it opens the format menu
@@ -982,6 +983,9 @@ $('clear-date').addEventListener('click', () => {
   dateText.focus();
 });
 bind($('more-results'),()=>refresh(null,true));
+// The helper sets up the device library (meetings.sqlite) and the local CLI: its install
+// command is shown in Past sessions while the library isn't connected.
+const helperSetup = attachHelperSetup({ api, toast: (text) => fb.toast(text) });
 async function libraryStatus(connect=false) {
   const result=await send('mt:library-status',{connect});
   $('connect-library').hidden=result.enabled;
@@ -992,6 +996,7 @@ async function libraryStatus(connect=false) {
   if(folder && !result.pending) $('library-status').textContent=folder.busy ? 'Syncing '+folder.folder+'/meetings.sqlite…' : folder.ok
     ? 'Library saved in '+folder.folder+'/meetings.sqlite.'
     : 'Folder library pending. '+folder.error;
+  $('helper-setup-library').hidden = result.enabled || !!folder;
   if(result.enabled && result.pending) setTimeout(()=>libraryStatus().catch(fb.showError),5000);
 }
 bind($('connect-library'),async()=>{await libraryStatus(true);await refresh();});

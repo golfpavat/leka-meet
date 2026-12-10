@@ -1,8 +1,10 @@
-// "Set up the helper" (Local CLI): one command to paste into a terminal, with a Copy button. It
-// downloads the helper's installer and runs it, so there is nothing to download or unzip by hand.
-// The installer finds unpacked copies in the browser's profiles by itself; the command also
-// carries this copy's ID, because a copy loaded with "Load unpacked" gets its ID from its folder
-// path, so the ID differs on each computer. Firefox's add-on ID is built into the installer.
+// "Set up the helper": one command to paste into a terminal, with Copy buttons. It downloads
+// the helper's installer and runs it, so there is nothing to download or unzip by hand. The
+// installer finds unpacked copies in the browser's profiles by itself; the command also carries
+// this copy's ID, because a copy loaded with "Load unpacked" gets its ID from its folder path,
+// so the ID differs on each computer. Firefox's add-on ID is built into the installer.
+// Every [data-helper-setup] box on the page (a <details>) is wired, so the same block can be
+// shown under the AI provider, with the saved-meeting library, and in Past sessions.
 // Shared by web/ and web-firefox/ (keep byte-identical).
 import { HELPER_INSTALL_SH, HELPER_INSTALL_PS1, HELPER_RELEASES } from '../lib/brand.js';
 
@@ -19,32 +21,42 @@ function runtimeCommand({ os }) {
   return 'curl -fsSL https://bun.com/install | bash';
 }
 
-// The setup box: #helper-setup (a <details>), #helper-where, #helper-command, #copy-helper-command,
-// #helper-script (the installer, to read first) and #helper-download (the zip, on the release page).
+// The parts of a box: data-helper="where|command|node-command|copy-command|copy-node|script|download".
 export function attachHelperSetup({ api, toast, firefox = false }) {
-  const $ = (id) => document.getElementById(id);
-  const box = $('helper-setup');
-  if (!box) return { open() {} };
-  const code = $('helper-command'), copy = $('copy-helper-command'), where = $('helper-where'), script = $('helper-script');
-  const nodeCode = $('node-command'), nodeCopy = $('copy-node-command');
-  $('helper-download').href = HELPER_RELEASES;
+  const boxes = [...document.querySelectorAll('[data-helper-setup]')];
+  const part = (box, name) => box.querySelector(`[data-helper="${name}"]`);
+  const fill = (name, value) => {
+    for (const box of boxes) {
+      const el = part(box, name);
+      if (!el) continue;
+      if (name === 'script' || name === 'download') el.href = value;
+      else el.textContent = value;
+    }
+  };
+  for (const box of boxes) {
+    for (const [button, code] of [['copy-command', 'command'], ['copy-node', 'node-command']]) {
+      const b = part(box, button), c = part(box, code);
+      if (!b || !c) continue;
+      b.addEventListener('click', () => {
+        navigator.clipboard.writeText(c.textContent)
+          .then(() => toast('Command copied'))
+          .catch(() => { getSelection()?.selectAllChildren(c); toast('Press Ctrl+C to copy'); });
+      });
+    }
+  }
   const show = (os) => {
-    code.textContent = helperCommand({ os, id: api.runtime.id, firefox });
-    nodeCode.textContent = runtimeCommand({ os });
-    where.textContent = os === 'win' ? 'Open PowerShell' : 'Open a terminal';
-    script.href = os === 'win' ? HELPER_INSTALL_PS1 : HELPER_INSTALL_SH;
+    fill('command', helperCommand({ os, id: api.runtime.id, firefox }));
+    fill('node-command', runtimeCommand({ os }));
+    fill('where', os === 'win' ? 'Open PowerShell' : 'Open a terminal');
+    fill('script', os === 'win' ? HELPER_INSTALL_PS1 : HELPER_INSTALL_SH);
+    fill('download', HELPER_RELEASES);
   };
   show(/Win/i.test(navigator.platform) ? 'win' : ''); // right at once; getPlatformInfo confirms
   Promise.resolve(api.runtime.getPlatformInfo?.()).then((info) => { if (info?.os) show(info.os); }, () => {});
-  copy.addEventListener('click', () => {
-    navigator.clipboard.writeText(code.textContent)
-      .then(() => toast('Command copied'))
-      .catch(() => { getSelection()?.selectAllChildren(code); toast('Press Ctrl+C to copy'); });
-  });
-  nodeCopy.addEventListener('click', () => {
-    navigator.clipboard.writeText(nodeCode.textContent)
-      .then(() => toast('Command copied'))
-      .catch(() => { getSelection()?.selectAllChildren(nodeCode); toast('Press Ctrl+C to copy'); });
-  });
-  return { open() { box.hidden = false; box.open = true; box.scrollIntoView({ block: 'nearest' }); } };
+  return {
+    open() {
+      for (const box of boxes) { box.hidden = false; box.open = true; }
+      boxes[0]?.scrollIntoView({ block: 'nearest' });
+    },
+  };
 }

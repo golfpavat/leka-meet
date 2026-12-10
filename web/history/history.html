@@ -40,7 +40,19 @@
       <nav aria-label="Past sessions" id="sessions"></nav>
       <button type="button" id="more-results" class="secondary small" hidden>Show more</button>
       <div class="library-tools"><button type="button" id="connect-library" class="secondary small">Connect device library</button>
-      <small id="library-status" role="status"></small></div>
+      <small id="library-status" role="status"></small>
+      <details id="helper-setup-library" class="helper-setup" data-helper-setup hidden>
+        <summary>Set up the helper</summary>
+        <ol>
+          <li>Install Bun:
+            <span class="copy-line"><code data-helper="node-command"></code><button type="button" data-helper="copy-node" class="secondary small">Copy</button></span>
+            Then sign in to the command-line tool you want to use.</li>
+          <li><span data-helper="where">Open a terminal</span> and run:
+            <span class="copy-line"><code data-helper="command"></code><button type="button" data-helper="copy-command" class="secondary small">Copy</button></span></li>
+          <li>Quit the browser completely, open it again, then try again.</li>
+        </ol>
+        <p class="hint">It sets up the local CLI and keeps your meetings in <strong>meetings.sqlite</strong>, here and in your saved folder. It needs no admin rights. <a data-helper="script" target="_blank" rel="noopener">See the installer</a> · <a data-helper="download" target="_blank" rel="noopener">Download it as a zip</a></p>
+      </details></div>
     </aside>
     <main tabindex="-1">
       <button type="button" class="secondary small back" id="back">← Past sessions</button>
