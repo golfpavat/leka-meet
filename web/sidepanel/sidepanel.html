@@ -45,6 +45,7 @@
         <div id="setup-choices" class="setup-choices" role="radiogroup" aria-label="How Leka Meet listens" data-app-label="How {app} listens" hidden>
           <label class="choice"><input type="radio" name="setup-source" value="meet-captions" checked><span><strong>Live captions</strong><small>Free, no key. Uses speaker names from Google Meet or Teams.</small></span></label>
           <label class="choice"><input type="radio" name="setup-source" value="tab-audio"><span><strong>Mic + meeting audio</strong><small>Records the sound and transcribes it. Needs a speech-to-text key.</small></span></label>
+          <label class="choice"><input type="radio" name="setup-source" value="microphone"><span><strong>In-person meeting</strong><small>Records your microphone. For a meeting in the same room.</small></span></label>
         </div>
         <div id="setup-slot"></div>
         <div class="row setup-nav"><button type="button" id="setup-back" data-icon="back" class="secondary">Back</button><button type="button" id="setup-next">Next</button></div>
@@ -110,16 +111,11 @@
         <div id="summary" class="transcript small" aria-live="polite"></div>
       </section>
 
-      <section id="export-card" aria-labelledby="export-heading" class="card session-only">
-        <h2 id="export-heading">Copy &amp; download</h2>
-        <div class="row">
-          <button type="button" id="copy" data-icon="copy" class="secondary">Copy transcript</button>
-          <button type="button" id="dl-txt" data-icon="download" class="secondary">Download .txt</button>
-          <button type="button" id="dl-vtt" data-icon="download" class="secondary">Download .vtt</button>
-          <button type="button" id="dl-srt" data-icon="download" class="secondary">Download .srt</button>
-          <button type="button" id="dl-json" data-icon="download" class="secondary">Download .json</button>
-        </div>
-        <button type="button" id="clear" data-icon="trash" class="danger">Clear session</button>
+      <section id="saved-files-card" class="card session-only" aria-labelledby="saved-files-heading">
+        <h2 id="saved-files-heading">Saved files</h2>
+        <p class="saved-in"><span id="saved-location-label">No folder saved yet.</span> <strong id="saved-folder"></strong></p>
+        <div><button type="button" id="open-folder" data-icon="folder" class="secondary small" disabled>Open folder</button></div>
+        <button type="button" id="clear" data-icon="trash" class="danger small">Clear session</button>
       </section>
     </div>
 
@@ -137,6 +133,11 @@
             <label for="summary-language">Summary language</label>
             <select id="summary-language" aria-describedby="language-hint"></select>
             <p class="hint" id="language-hint">Use this language by default. You can choose another for a single meeting in Past sessions.</p>
+          </div>
+          <div class="field" id="summary-ai-field" hidden>
+            <label for="summary-ai-default">AI for summaries</label>
+            <select id="summary-ai-default" aria-describedby="summary-ai-hint"></select>
+            <p class="hint" id="summary-ai-hint">Used for automatic summaries, and first in Past sessions. Past sessions can pick another model for one meeting.</p>
           </div>
           <div class="field checkbox">
             <input id="auto-summarize" type="checkbox" role="switch" checked aria-describedby="auto-summary-hint">
@@ -179,10 +180,11 @@
           <select id="source" name="source">
             <option value="meet-captions">Live captions (speaker names, no key)</option>
             <option value="tab-audio">Microphone + tab audio + speech-to-text</option>
+            <option value="microphone">Microphone only (in-person meeting)</option>
           </select>
           <p class="hint" id="source-hint">Use live captions or open the Teams Transcript pane. <span data-app-name>Leka Meet</span> tries to turn on live captions. In Teams, choose More → Language and speech → Show live captions if needed.</p>
         </div>
-        <p class="hint">Start from your Google Meet or Teams tab. With audio, you still hear the meeting while it records.</p>
+        <p class="hint">Start from your Google Meet or Teams tab, or record an in-person meeting with your microphone. With audio, you still hear the meeting while it records.</p>
         <fieldset id="audio-extra" class="subfields" hidden>
         <legend>Audio capture</legend>
 

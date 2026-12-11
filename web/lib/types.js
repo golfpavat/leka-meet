@@ -3,7 +3,10 @@
 export const SOURCE = Object.freeze({
   MEET_CAPTIONS: 'meet-captions',
   TAB_AUDIO: 'tab-audio',
+  MIC: 'microphone', // an in-person meeting: the microphone only, no meeting tab
 });
+// Sources whose transcript comes from recorded audio (a speech-to-text provider is needed).
+export const isAudioSource = (source) => source === SOURCE.TAB_AUDIO || source === SOURCE.MIC;
 
 export const PROVIDER = Object.freeze({
   OPENAI_COMPATIBLE: 'openai-compatible',
@@ -146,6 +149,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   summaryTemplate: 'standard', // lib/templates.js id: built-in, or one of customTemplates
   aiProfiles: [],              // saved AI models (lib/ai-profiles.js): Past sessions can summarize again with any
   summaryLanguage: '',         // lib/languages.js code; '' = the language the meeting was held in
+  summaryAiProfile: '',        // id of a saved model (aiProfiles) used for summaries; '' = the AI provider above
   customTemplates: [],         // the user's own summary templates
   sttLanguage: '', // e.g. "en"; empty = auto
   sttProvider: '', // '' = same as the AI provider; else one of STT_PROVIDERS

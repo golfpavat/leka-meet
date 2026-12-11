@@ -106,6 +106,9 @@ body {
 .card h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
 .card h3 { font-size: 0.95rem; margin: 1rem 0 0.5rem; }
 
+.saved-in { color: var(--muted); font-size: .9rem; margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+#saved-folder { color: var(--fg); font-weight: 600; }
+
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
 
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-block-start: 0.75rem; }
@@ -372,7 +375,7 @@ button.big { inline-size: 100%; min-height: 48px; font-size: 1rem; }
 .settings-head h2 { margin: 0; font-size: 1.15rem; }
 #settings-view[hidden], #meeting-view[hidden] { display: none; }
 /* the chips (ready) and the recording bar (recording) already say it: keep the status line for screen readers only */
-body[data-phase="ready"] #status, body[data-phase="recording"] #status:not([data-stt-error]) {
+body[data-phase="ready"] #status, body[data-phase="recording"] #status:not([data-stt-error]):not([data-stt-pending]) {
   position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 

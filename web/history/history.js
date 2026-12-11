@@ -4,6 +4,7 @@ import { getRecording, putRecording, recordingBytes, hasRecording as hasStoredRe
 import { segmentStartMs } from '../lib/captions.js';
 import { createFeedback, feedbackError } from '../sidepanel/feedback.js';
 import { fillTemplateSelect } from '../templates/picker.js';
+import { openSavedFolder } from '../sidepanel/saved-folder.js';
 import { applyIcons, icon } from '../sidepanel/icons.js';
 import { applySummaryTextSize, applyTheme } from '../sidepanel/theme.js';
 import { toGoogleChat } from '../lib/chat-format.js';
@@ -484,7 +485,7 @@ function render() {
   const locked = busy(s) || ingesting === s.id;
   const heading = title(s);
   if ($('title').textContent !== heading) $('title').textContent = heading; // a new text node would lose its search highlight
-  $('source').textContent = s.source === SOURCE.TAB_AUDIO ? 'Tab audio' : 'Meet captions';
+  $('source').textContent = s.source === SOURCE.MIC ? 'Microphone' : s.source === SOURCE.TAB_AUDIO ? 'Tab audio' : 'Meet captions';
   $('date').textContent = timing(s);
   // saved to the output folder: open that folder instead of downloading copies
   const saved = !!s.savedFolder && !showDownloads.has(s.id);
@@ -512,7 +513,7 @@ function render() {
   fillTemplateSelect($('template'), settings, templateChoice.get(s.id) || s.summaryTemplate?.id);
   fillLanguageSelect($('summary-lang'), languageChoice.get(s.id) ?? s.summaryLanguage ?? settings?.summaryLanguage ?? '');
   $('summary-lang').disabled = locked;
-  fillAiSelect($('summary-ai'), aiChoice.get(s.id) ?? '');
+  fillAiSelect($('summary-ai'), aiChoice.get(s.id) ?? settings?.summaryAiProfile ?? ''); // the default saved in Settings
   $('summary-ai').disabled = locked;
   for (const id of ['template', 'summary-lang', 'summary-ai']) fullTitle($(id));
   $('template').disabled = locked;
@@ -531,7 +532,8 @@ function fillAiSelect(select, wanted) {
   const profiles = settings?.aiProfiles || [];
   const d = PROVIDER_DEFAULTS[settings?.provider] || {};
   const model = settings?.providers?.[settings?.provider]?.model || d.model || d.label || 'not set';
-  const options = [['', `Default · ${model}`], ...profiles.map((p) => [p.id, profileText(p)])];
+  // '' is the AI provider from Settings (not the default summary model, which is a saved one)
+  const options = [['', `Main provider · ${model}`], ...profiles.map((p) => [p.id, profileText(p)])];
   const sig = JSON.stringify(options);
   if (select.dataset.sig !== sig) {
     select.replaceChildren(...options.map(([value, text]) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; }));
@@ -654,22 +656,17 @@ bind($('load'), async () => {
 for (const [id, steps] of Object.entries({ combined: ['transcribe','summarize'], transcribe: ['transcribe'], clean: ['clean'], summarize: ['summarize'] })) {
   bind($(id), () => processSession(current.id, steps));
 }
-// Open the session's folder in the file manager (via the native helper).
 bind($('open-folder'), async () => {
   const s = current;
-  const r = await send(MSG.REVEAL_FOLDER, { id: s.id }).catch((err) => ({ ok: false, reason: 'failed', error: err.message }));
-  if (r.ok) { fb.toast('Folder opened'); return; }
-  showDownloads.add(s.id); render(); // downloads still work without the helper
-  throw folderError(r, s.savedFolder);
-});
-function folderError(r, folder) {
-  if (r.reason === 'no-helper' || r.reason === 'old-helper') {
-    return feedbackError(r.reason === 'old-helper' ? `Update the ${APP_NAME} helper` : `Opening folders needs the ${APP_NAME} helper`,
-      ['In the side panel, open Settings › AI provider › Local CLI › Set up the helper, and run its command.', `Or open your output folder and find “${folder}”.`], r.error);
+  try {
+    if (!await openSavedFolder(s)) return false;
+    fb.toast('Folder opened');
+  } catch (err) {
+    showDownloads.add(s.id);
+    if (current?.id === s.id) render();
+    throw err;
   }
-  if (r.reason === 'not-found') return feedbackError('Folder not found', ['It was moved, renamed or deleted.', 'Use the downloads below instead.'], r.error);
-  return feedbackError("Couldn't open the folder", [`Open your output folder and find “${folder}”.`], r.error);
-}
+});
 
 // Saved files go with the session. With the native helper the folder is moved to
 // the Trash; without it the page can only delete it permanently, which the Delete

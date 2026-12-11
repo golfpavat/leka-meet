@@ -1,17 +1,19 @@
 // Side panel controller. All DOM built with textContent — never innerHTML for
 // transcript/provider content. No inline scripts/handlers.
 
-import { MSG, SOURCE, PROVIDER, CLI_PROVIDERS, PROVIDER_DEFAULTS, STT_PROVIDERS, DEFAULT_SETTINGS } from '../lib/types.js';
+import { MSG, SOURCE, isAudioSource, PROVIDER, CLI_PROVIDERS, PROVIDER_DEFAULTS, STT_PROVIDERS, DEFAULT_SETTINGS } from '../lib/types.js';
 import { openStreamingWav, appendPcm16, closeStreamingWav, base64ToInt16 } from '../lib/streaming-wav.js';
 import { createFeedback, feedbackError, friendlyError } from './feedback.js';
 import { fillTemplateSelect, describeTemplate } from '../templates/picker.js';
 import { applyIcons, wireReveal } from './icons.js';
 import { summaryLine, meetingTitle, setLine } from './result-card.js';
+import { openSavedFolder } from './saved-folder.js';
 import { createViews } from './views.js';
 import { createSetup, saveProviderForm, formSnapshot } from './setup.js';
 import { attachModelPicker } from './model-picker.js';
 import { attachSavedModels } from './saved-models.js';
 import { attachHelperSetup } from './helper-setup.js';
+import { profileText, settingsAiText } from '../lib/ai-profiles.js';
 import { applySummaryTextSize, bindPanelTheme } from './theme.js';
 import { APP_NAME, DATA_APP_ID } from '../lib/brand.js';
 import { fillLanguageSelect } from '../lib/languages.js';
@@ -34,7 +36,7 @@ const els = {
   providerMsg: $('provider-msg'), saveProvider: $('save-provider'),
   transcript: $('transcript'), segCount: $('seg-count'),
   clean: $('clean'), summarize: $('summarize'), cleaned: $('cleaned'), summary: $('summary'),
-  copy: $('copy'), dlTxt: $('dl-txt'), dlVtt: $('dl-vtt'), dlSrt: $('dl-srt'), dlJson: $('dl-json'), clear: $('clear'),
+  clear: $('clear'),
   announcer: $('sr-announcer'), errors: $('errors'), aiStatus: $('ai-status'), aiProgress: $('ai-progress'),
   audioExtra: $('audio-extra'), recordMode: $('record-mode'), recordFormat: $('record-format'), captureMic: $('capture-mic'), followMeetMute: $('follow-meet-mute'), captureTab: $('capture-tab'),
   micDevice: $('mic-device'), refreshMics: $('refresh-mics'), micHint: $('mic-hint'),
@@ -109,7 +111,7 @@ function setAiBusy(on, msg = '') {
 function errorField(f, err) {
   const raw = `${f.detail || ''} ${err?.message || err || ''}`;
   const s = state.settings || {};
-  const sttOwn = s.source === SOURCE.TAB_AUDIO && !!s.sttProvider && s.sttProvider !== s.provider;
+  const sttOwn = isAudioSource(s.source) && !!s.sttProvider && s.sttProvider !== s.provider;
   const sttLabel = sttOwn ? PROVIDER_DEFAULTS[s.sttProvider]?.label : '';
   const aboutStt = (!!sttLabel && raw.includes(sttLabel)) || /speech-to-text|transcri/i.test(raw);
   switch (f.title) {
@@ -159,8 +161,7 @@ function renderTranscript() {
   // stick to bottom
   els.transcript.scrollTop = els.transcript.scrollHeight;
 
-  const has = nFinal > 0;
-  for (const b of [els.clean, els.summarize, els.copy, els.dlTxt, els.dlVtt, els.dlSrt, els.dlJson]) b.disabled = !has;
+  els.clean.disabled = els.summarize.disabled = nFinal === 0;
 }
 
 function renderCleaned() {
@@ -184,10 +185,16 @@ function renderSummary() {
 }
 
 // Show which mic Meet is using and whether it's muted (tab-audio recording).
+const MIC_HINT = 'The microphone to record. The system default, unless you pick a device.';
+const MIC_HINT_FOLLOWS = 'Follows the mic your meeting is using. Pick a device only to override it.';
 function renderMeetMic() {
   if (!els.micHint) return;
   const m = state.session?.status === 'recording' ? state.session.meetMic : null;
-  if (!m || (!m.label && m.muted == null)) return;
+  if (!m || (!m.label && m.muted == null)) {
+    // no meeting mic (yet), or an in-person meeting that records the mic alone
+    els.micHint.textContent = els.source?.value === SOURCE.MIC ? MIC_HINT : MIC_HINT_FOLLOWS;
+    return;
+  }
   const follow = !(state.settings?.micDeviceId);
   const parts = [];
   if (m.label) parts.push(follow ? `Following meeting microphone: ${m.label}` : `Meeting microphone: ${m.label} (you picked a different mic)`);
@@ -208,6 +215,8 @@ function renderStatus() {
   const s = state.session;
   try {
   els.status.toggleAttribute('data-stt-error', s?.status === 'recording' && !!s.sttError);
+  // shown too (not only announced): the transcript is empty for a reason
+  els.status.toggleAttribute('data-stt-pending', s?.status === 'recording' && !!s.sttPending && !s.sttError);
   const providerLabel = PROVIDER_DEFAULTS[state.settings?.provider]?.label || '';
   if (!s) { els.status.textContent = `Idle. Provider: ${providerLabel}.`; delete els.status.dataset.live; els.start.disabled = false; els.stop.disabled = true; return; }
   let text;
@@ -215,6 +224,7 @@ function renderStatus() {
   else if (s.status === 'error') text = `Not recording: ${friendlyError(s.error).title.toLowerCase()}.`;
   else { const n = nFinalCount(s); text = `Stopped. ${n} segment${n === 1 ? '' : 's'}.`; }
   if (s.sttError && s.status === 'recording') text += ` · transcription paused: ${friendlyError(s.sttError).title.toLowerCase()}`;
+  else if (s.sttPending && s.status === 'recording') text += ' · speech-to-text is not set up: the audio is recorded, transcribe it later from Past sessions';
   if (els.status.textContent !== text) { els.status.textContent = text; fb.pulseText(els.status); }
   if (s.status === 'recording') els.status.dataset.live = ''; else delete els.status.dataset.live;
   els.start.disabled = s.status === 'recording';
@@ -286,14 +296,24 @@ function applyProviderUI(p) {
     els.baseUrlField.hidden = false;
     els.baseUrl.placeholder = d.baseUrl || 'https://…';
   }
-  // show STT fields for the tab-audio source (STT can use its own provider)
-  els.sttFields.hidden = els.source.value !== SOURCE.TAB_AUDIO;
+  // audio sources need STT; an in-person meeting is the microphone alone
+  const source = els.source.value;
+  const audio = isAudioSource(source);
+  const micOnly = source === SOURCE.MIC;
+  els.sttFields.hidden = !audio;
   const hint = $('source-hint');
-  if (hint) hint.textContent = els.source.value === SOURCE.TAB_AUDIO
-    ? `Live captions are optional here. If they are on, ${APP_NAME} uses them only to learn who is speaking, for the cleaned transcript.`
-    : `Use live captions or open the Teams Transcript pane. ${APP_NAME} tries to turn on live captions. In Teams, choose More → Language and speech → Show live captions if needed.`;
-  // show audio-capture controls only for tab-audio source
-  if (els.audioExtra) els.audioExtra.hidden = els.source.value !== SOURCE.TAB_AUDIO;
+  if (hint) hint.textContent = micOnly
+    ? `Records your microphone only: for a meeting in the same room. Pick your microphone below, then press Start.`
+    : source === SOURCE.TAB_AUDIO
+      ? `Live captions are optional here. If they are on, ${APP_NAME} uses them only to learn who is speaking, for the cleaned transcript.`
+      : `Use live captions or open the Teams Transcript pane. ${APP_NAME} tries to turn on live captions. In Teams, choose More → Language and speech → Show live captions if needed.`;
+  if (els.audioExtra) els.audioExtra.hidden = !audio;
+  // with the microphone alone there is no meeting tab and no Meet mic to follow
+  for (const field of [els.captureTab, els.captureMic, els.followMeetMute]) {
+    const wrapper = field?.closest('.field');
+    if (wrapper) wrapper.hidden = micOnly;
+  }
+  if (els.captionsStatus) els.captionsStatus.hidden = micOnly;
 }
 
 function fillProviderForm(settings, hasKey) {
@@ -344,7 +364,7 @@ function readProviderCfg() {
 
 async function saveSource() {
   applyProviderUI(els.provider.value);
-  try { await send(MSG.SET_SETTINGS, { patch: { source: els.source.value } }); toast('Saved'); return true; } catch (err) { showError(err); return false; }
+  try { await send(MSG.SET_SETTINGS, { patch: { source: els.source.value } }); toast('Saved'); renderMeetMic(); views?.refreshTarget?.(); return true; } catch (err) { showError(err); return false; }
 }
 els.source.addEventListener('change', saveSource);
 
@@ -511,7 +531,7 @@ els.providerForm.addEventListener('submit', async (e) => {
   const sttBase = sttProv === p ? textBase : (sttOwnBase || providerDefaults(sttProv).baseUrl);
   let permPromise = null;
   const origins = [];
-  for (const u of [textBase, els.source.value === SOURCE.TAB_AUDIO && sttBase]) {
+  for (const u of [textBase, isAudioSource(els.source.value) && sttBase]) {
     if (!u) continue;
     let origin = null;
     try { origin = new URL(u).origin; } catch { /* invalid URL; will fail later */ }
@@ -629,7 +649,7 @@ async function askMicInTab(err, steps) {
   await chrome.tabs.create({ url: chrome.runtime.getURL('permission/mic.html') });
   throw feedbackError('Allow the microphone', steps, `${err?.name || ''}: ${err?.message || err}`);
 }
-async function ensureMicPermission() {
+async function ensureMicPermission(micOnly = false) {
   const dev = els.micDevice?.value;
   const state = await micPermissionState();
   if (state === 'granted' && !dev) return; // the recorder opens it itself; no prompt needed
@@ -638,17 +658,18 @@ async function ensureMicPermission() {
     await openMicInPanel({ audio: dev ? { deviceId: { exact: dev } } : true });
   } catch (err) {
     if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') throw err; // "Microphone not found"
-    await askMicInTab(err, ['In the tab that just opened, choose Allow.', 'Come back here and press Start again.', 'Or untick “Record my microphone too”.']);
+    await askMicInTab(err, ['In the tab that just opened, choose Allow.', 'Come back here and press Start again.', ...(micOnly ? [] : ['Or untick “Record my microphone too”.'])]);
   }
 }
 
 els.start.addEventListener('click', () => act(els.start, async () => {
   const source = els.source.value;
   {
-    const target = await views.meetingTarget();
+    // an in-person meeting needs no tab: just the microphone
+    const target = source === SOURCE.MIC ? { title: 'In-person meeting' } : await views.meetingTarget();
     if (!target) throw new Error('Open a Google Meet or Teams tab first.');
     // MV3 offscreen documents can't show a mic prompt; get permission here first.
-    if (source === SOURCE.TAB_AUDIO && els.captureMic?.checked) await ensureMicPermission();
+    if (isAudioSource(source) && (source === SOURCE.MIC || els.captureMic?.checked)) await ensureMicPermission(source === SOURCE.MIC);
     await send(MSG.SET_SETTINGS, { patch: { source } });
     const session = await sendWithin(20000, MSG.START_SESSION, { source, ...target });
     // the service worker reports a failed start as status "error", not a throw
@@ -751,7 +772,7 @@ async function keepStreamedRecording(session) {
   const { ext } = stream;
   const folder = session.savedFolder || stream.folder;
   if (!session.savedFolder) await send(MSG.SESSION_SAVED, { id: session.id, folder });
-  if (session.source !== SOURCE.TAB_AUDIO) return;
+  if (!isAudioSource(session.source)) return;
   try {
     const dir = await getSavedDir();
     if (!(await ensureDirPermission(dir, false))) return;
@@ -798,7 +819,9 @@ function filesLine(sess) {
   const issue = fileIssue.get(sess.id);
   if (issue === 'saving') return { state: 'busy', text: 'Saving files…' };
   if (sess.missingRecording) return { state: 'warn', text: 'The transcript was saved without the recording.', action: 'Try again' };
-  if (sess.savedFolder && (!issue || sess.missingRecording === false)) return { state: 'ok', text: `Files in “${sess.savedFolder}”` };
+  if (sess.savedFolder && (!issue || sess.missingRecording === false)) {
+    return { state: 'ok', text: `Files in “${sess.savedFolder}”`, action: state.session?.id === sess.id ? '' : 'Open folder' };
+  }
   if (issue === 'permission') return { state: 'warn', text: 'Files not saved yet: Chrome needs your OK for the folder.', action: 'Allow and save' };
   if (issue === 'no-folder') return { state: 'warn', text: 'Files not saved: no folder chosen yet.', action: 'Choose folder' };
   if (issue === 'failed') return { state: 'error', text: "Files weren't saved.", action: 'Try again' };
@@ -827,6 +850,7 @@ $('dismiss-last-session')?.addEventListener('click', () => { dismissedResult = l
 $('last-session-files-action')?.addEventListener('click', () => act($('last-session-files-action'), async () => {
   const sess = lastSess;
   if (!sess) return false;
+  if (filesLine(sess).state === 'ok') return openSavedFolder(sess);
   // Invoke the gated API directly from the click, before storage reads or locks.
   let dir = resultDir;
   if (dir) {
@@ -894,10 +918,29 @@ function renderTemplatePicker(settings) {
     else if (select.value !== settings.summaryLanguage) select.value = settings.summaryLanguage || '';
   }
   $('ready-auto-summarize').checked = settings.autoSummarize !== false;
+  renderSummaryAi(settings);
+}
+// The model summaries use by default: a saved model (AI provider) or the provider above.
+function renderSummaryAi(settings) {
+  const select = $('summary-ai-default');
+  if (!select) return;
+  const profiles = settings?.aiProfiles || [];
+  const d = PROVIDER_DEFAULTS[settings?.provider] || {};
+  const model = settings?.providers?.[settings?.provider]?.model || d.model || '';
+  const options = [['', `Default · ${d.label || settings?.provider || 'AI provider'}${model ? ` · ${model}` : ''}`], ...profiles.map((p) => [p.id, profileText(p)])];
+  const sig = JSON.stringify(options);
+  if (select.dataset.sig !== sig) {
+    select.replaceChildren(...options.map(([value, text]) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; }));
+    select.options[0].title = settingsAiText(settings);
+    select.dataset.sig = sig;
+  }
+  $('summary-ai-field').hidden = !profiles.length; // nothing to pick until a model is saved
+  select.value = profiles.some((p) => p.id === settings?.summaryAiProfile) ? settings.summaryAiProfile : '';
 }
 for (const select of [$('summary-language'), $('ready-summary-language')]) {
   select.addEventListener('change', () => persistAudioSetting({ summaryLanguage: select.value }));
 }
+$('summary-ai-default')?.addEventListener('change', (e) => persistAudioSetting({ summaryAiProfile: e.target.value }));
 $('ready-auto-summarize').addEventListener('change', (e) => persistAudioSetting({ autoSummarize: e.target.checked }));
 $('summary-template')?.addEventListener('change', (e) => {
   $('summary-template-hint').textContent = describeTemplate(state.settings, e.target.value);
@@ -942,39 +985,7 @@ els.summarize.addEventListener('click', () => act(els.summarize, async () => {
   catch (err) { setAiBusy(false, ''); throw err; }
 }));
 
-// ---------- copy + download ----------
-
-function currentTXT() {
-  const segs = state.session?.cleaned?.segments?.length
-    ? state.session.cleaned.segments
-    : (state.session?.segments || []).filter((s) => !s.provisional);
-  return segs.map((s) => `${s.speaker || 'Unknown'}: ${s.text}`).join('\n');
-}
-
-els.copy.addEventListener('click', () => act(els.copy, async () => {
-  await navigator.clipboard.writeText(currentTXT());
-  toast('Transcript copied');
-}));
-
-async function download(format) {
-  {
-    const res = await send(MSG.EXPORT, { format });
-    const blob = new Blob([res.text], { type: `${res.mime};charset=utf-8` });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = res.filename;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(`Downloaded ${res.filename}`);
-  }
-}
-els.dlTxt.addEventListener('click', () => act(els.dlTxt, () => download('txt')));
-els.dlVtt.addEventListener('click', () => act(els.dlVtt, () => download('vtt')));
-els.dlSrt.addEventListener('click', () => act(els.dlSrt, () => download('srt')));
-els.dlJson.addEventListener('click', () => act(els.dlJson, () => download('json')));
+$('open-folder').addEventListener('click', (event) => act(event.currentTarget, () => openSavedFolder(state.session)));
 
 // Side panels can't show confirm(), so confirm in place: the first press arms the
 // button for 3 s ("Press again to clear"), the second clears.
@@ -1145,7 +1156,7 @@ async function writeSessionOutputs(session, requestPermission, withRecording, ou
   // recording
   // recording: skip if it was streamed (the audio file is already there); otherwise only
   // this session's recording, never an older meeting's (it can arrive a moment late)
-  const wantRecording = withRecording && !streamedFolders.has(session.id) && session.source === SOURCE.TAB_AUDIO;
+  const wantRecording = withRecording && !streamedFolders.has(session.id) && isAudioSource(session.source);
   const rec = wantRecording ? await recordingFor(session) : null;
   if (rec?.bytes) await writeBinFile(sub, `recording.${rec.ext}`, rec.bytes);
   if (wantRecording && !rec?.bytes) {
@@ -1166,7 +1177,7 @@ async function writeSessionOutputs(session, requestPermission, withRecording, ou
 const folderNameFor = (session) => meetingFolderName(session);
 // This session's recording from IndexedDB, never another meeting's (it can land a moment after stop).
 async function recordingFor(session) {
-  if (session.source !== SOURCE.TAB_AUDIO) return null;
+  if (!isAudioSource(session.source)) return null;
   for (let i = 0; i < 15; i++) { // up to ~3 s
     const rec = await getRecording(session.id).catch(() => null);
     const audio = recordingBytes(rec);
@@ -1292,8 +1303,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if(area==='local' && changes.folderLibraryStatus)showLibraryStatus(changes.folderLibraryStatus.newValue);
   if (area === 'local' && changes.activeSession) { /* state_update also fires; keep render fresh */ }
   if (area === 'local' && changes.settings) {
-    renderTheme(changes.settings.newValue?.theme);
-    applySummaryTextSize(changes.settings.newValue?.summaryTextSize);
+    const saved = changes.settings.newValue || {};
+    renderTheme(saved.theme);
+    applySummaryTextSize(saved.summaryTextSize);
+    // another panel may have changed the source: keep this panel's form, Start and ready card in step
+    state = { ...state, settings: { ...state.settings, ...saved } };
+    if (saved.source && els.source.value !== saved.source) { els.source.value = saved.source; renderSttFields(); }
+    renderMeetMic();
+    views?.refreshTarget?.();
   }
 });
 
@@ -1301,11 +1318,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 async function init() {
   // buttons start disabled; the current session's transcript (if any) enables them below
-  for (const b of [els.clean, els.summarize, els.copy, els.dlTxt, els.dlVtt, els.dlSrt, els.dlJson]) b.disabled = true;
+  els.clean.disabled = els.summarize.disabled = true;
   try {
     const s = await send(MSG.GET_STATE);
     applyState(s);
     if (s?.settings) fillProviderForm(s.settings, s.hasKey || {});
+    views?.refreshTarget?.(); // the ready card follows the saved source (an in-person meeting needs no tab)
   } catch (err) { showError(String(err?.message || err)); }
   // still summarizing (or just finished) the last meeting? show it under the status line
   try {
@@ -1382,7 +1400,8 @@ var setup = createSetup({ getState: () => state, send, MSG, act, steps: [
     title: `How should ${APP_NAME} listen?`, lead: 'You can change this any time in Settings.', choices: true,
     onEnter: () => { const v = state.settings?.source || SOURCE.MEET_CAPTIONS; for (const r of document.querySelectorAll('input[name="setup-source"]')) r.checked = r.value === v; },
     onNext: async () => {
-      const v = document.querySelector('input[name="setup-source"]:checked')?.value || SOURCE.MEET_CAPTIONS;
+      const v = document.querySelector('input[name="setup-source"]:checked')?.value;
+      if (!v) return true; // nothing picked: keep the saved source
       if (v === state.settings?.source && v === els.source.value) return true;
       els.source.value = v;
       return saveSource();

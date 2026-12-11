@@ -12,9 +12,11 @@ No build step. No bundled frameworks. No telemetry. Everything runs locally; aud
 
 ## Features
 
-- **Speaker differentiation.** Two transcript sources:
+- **Speaker differentiation.** Three transcript sources:
   1. **Live captions** (default): read the meeting’s live captions, which include **speaker names**. No API key, fully local. The extension can auto-turn-on captions.
   2. **Tab audio + speech-to-text** (optional): capture the meeting tab's audio in an offscreen document, chunk it into 16 kHz WAV, and transcribe with an STT provider, then attribute speakers.
+  3. **Microphone only** (optional, Chrome build): for an in-person meeting in the same room. Records your microphone (the one picked in Settings) with no meeting tab open, and transcribes it with your STT provider. Only the user ends the session.
+- **Recording never needs an AI key.** Without one (or with a model you cannot reach), the meeting is still recorded and kept in Past sessions: clean it up, transcribe the audio or summarize it later, once a provider is set up.
 - **BYOK AI provider** (one select; keys stored only on your device, only sent to your chosen endpoint):
   - **OpenAI-compatible** (OpenAI, OpenRouter, LiteLLM, Ollama, vLLM, LM Studio, …): `baseURL + /chat/completions`, `/audio/transcriptions`.
   - **Anthropic Claude**: `/v1/messages`. (**No audio transcription API** — Claude is used for cleanup/reconciliation/notes; pair it with Meet captions.)

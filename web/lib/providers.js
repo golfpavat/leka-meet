@@ -9,6 +9,24 @@ const JSON_MODE_HINT = '\n\nReturn ONLY valid JSON. No markdown fences, no comme
 
 function base(url, fallback) { return (url || fallback).replace(/\/+$/, ''); }
 
+// Keyless requests are for a server of your own (Ollama, LM Studio, vLLM…): the built-in
+// cloud endpoint needs a key, so meeting text can never leave the device without one.
+// A Base URL you set yourself counts as your server.
+const originOf = (url) => { try { return new URL(url).origin; } catch { return ''; } };
+// Whether a request can be made at all: a key, a CLI's own sign-in, or a server you configured
+// yourself. The same destination written differently (default port, trailing slash, path) is
+// still the built-in endpoint: compare what the URL means, not how it is spelled.
+export function canCallProvider(provider, cfg = {}, apiKey = '') {
+  if (apiKey || CLI_PROVIDERS.includes(provider)) return true;
+  if (provider !== PROVIDER.OPENAI_COMPATIBLE || !cfg?.baseUrl) return false;
+  const origin = originOf(cfg.baseUrl);
+  return !!origin && origin !== originOf(PROVIDER_DEFAULTS[PROVIDER.OPENAI_COMPATIBLE].baseUrl);
+}
+function requireKey(provider, cfg, d, apiKey) {
+  if (canCallProvider(provider, cfg, apiKey)) return;
+  throw new Error(`No API key set for ${d.label || provider}. Add a key in Settings, or set the Base URL of your own server.`);
+}
+
 // A Groq URL under the generic "OpenAI-compatible" provider gets Groq's model
 // defaults (OpenAI's gpt-4o-mini / whisper-1 don't exist on Groq).
 const isGroqUrl = (url) => /^https:\/\/api\.groq\.com\//i.test(url || '');
@@ -65,7 +83,7 @@ export async function llmComplete({ provider, cfg = {}, apiKey = '', system = ''
     return llmViaCli({ provider, cfg, system: sys, prompt: userPrompt });
   }
 
-  if (!apiKey && provider !== PROVIDER.OPENAI_COMPATIBLE) throw new Error(`No API key set for ${d.label || provider}. Add a BYOK key in settings, or use a local CLI provider.`);
+  requireKey(provider, cfg, d, apiKey);
 
   if (provider === PROVIDER.ANTHROPIC) {
     const url = `${base(cfg.baseUrl, d.baseUrl)}/v1/messages`;
@@ -134,7 +152,7 @@ export async function transcribeAudioWav({ provider, cfg = {}, apiKey = '', wavB
   if (provider === PROVIDER.ANTHROPIC) {
     throw new Error('The Claude API has no audio transcription endpoint. Use live captions, or an STT-capable provider.');
   }
-  if (!apiKey && provider !== PROVIDER.OPENAI_COMPATIBLE) throw new Error(`No API key set for ${d.label || provider}.`);
+  requireKey(provider, cfg, d, apiKey);
 
   if (provider === PROVIDER.GEMINI) {
     const model = cfg.sttModel || d.sttModel || cfg.model || d.model;

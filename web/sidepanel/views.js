@@ -1,9 +1,9 @@
 // The side panel's moments and views, shared by both builds:
 //   ready     → the next meeting, a big Start, your setup as chips, recent meetings
 //   recording → a pinned bar (timer + Stop) and the live transcript
-//   stopped   → the result card, transcript, cleanup/summary and copy/download
+//   stopped   → the result card, transcript, cleanup/summary and saved files
 // plus a Settings view (⚙) that replaces the meeting view until you go back.
-import { PROVIDER_DEFAULTS, SOURCE } from '../lib/types.js';
+import { PROVIDER_DEFAULTS, SOURCE, isAudioSource } from '../lib/types.js';
 import { resolveTemplate } from '../lib/templates.js';
 import { meetingTitleText } from '../lib/naming.js';
 import { meetingSite, meetingTabPatterns } from '../lib/meeting-sites.js';
@@ -46,6 +46,12 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
       }
       if (phase !== 'recording') refreshRecent();
     }
+    const folder = session?.savedFolder || '';
+    if ($('saved-folder').textContent !== folder) {
+      $('saved-folder').textContent = folder;
+      $('saved-location-label').textContent = folder ? 'Saved in:' : 'No folder saved yet.';
+    }
+    $('open-folder').disabled = !folder;
     $('rec-bar').hidden = phase !== 'recording';
     if (phase !== 'recording' || timerStart !== session.startedAt) {
       clearInterval(timer);
@@ -69,9 +75,9 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
     const mic = settings.captureMic !== false;
     const tab = settings.captureTab !== false;
     const audioLabel = mic && tab ? 'Mic + meeting audio' : mic ? 'Mic' : tab ? 'Meeting audio' : 'No audio inputs';
-    const streaming = hasSourceSetting && settings.source === SOURCE.TAB_AUDIO && settings.streamToDisk;
+    const streaming = hasSourceSetting && isAudioSource(settings.source) && settings.streamToDisk;
     const chips = [
-      hasSourceSetting && { text: settings.source === SOURCE.TAB_AUDIO ? audioLabel : 'Live captions', goto: 'settings-transcription' },
+      hasSourceSetting && { text: settings.source === SOURCE.MIC ? 'In-person: microphone' : settings.source === SOURCE.TAB_AUDIO ? audioLabel : 'Live captions', goto: 'settings-transcription' },
       { text: needsKey ? `${d.label || 'AI'}: add key` : (d.label || 'AI provider'), goto: 'provider-form', warn: needsKey },
       { text: resolveTemplate(settings.summaryTemplate, settings.customTemplates).name, goto: 'settings-summaries' },
       { text: settings.autoSave ? savingLabel : streaming ? 'Saving recording to folder' : 'Not saving files', goto: 'settings-saving' },
@@ -106,15 +112,17 @@ export function createViews({ api, getState, send, MSG, openHistory, savingLabel
   let targetTabId;
   async function refreshTarget() {
     const request = ++targetRequest;
-    const target = await meetingTarget().catch(() => null);
+    // an in-person meeting records the microphone: no tab is needed or looked at
+    const mic = getState().settings?.source === SOURCE.MIC;
+    const target = mic ? null : await meetingTarget().catch(() => null);
     if (request !== targetRequest) return;
     const changed = target?.tabId !== targetTabId;
     targetTabId = target?.tabId;
     if (changed) onTargetChange?.(target);
     const { title, meetingCode } = target || {};
     const name = title && title !== meetingCode && !/^meet$/i.test(title) ? title : meetingCode ? `Meet ${meetingCode}` : target?.provider;
-    $('meeting-target').textContent = target ? name : 'Open your Google Meet or Teams tab';
-    $('ready-card').dataset.onMeet = String(!!target);
+    $('meeting-target').textContent = mic ? 'In-person meeting' : target ? name : 'Open your Google Meet or Teams tab';
+    $('ready-card').dataset.onMeet = String(mic || !!target);
   }
   api.tabs?.onActivated?.addListener(refreshTarget);
   api.tabs?.onUpdated?.addListener((id, info, tab) => {

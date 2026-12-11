@@ -136,16 +136,24 @@ function reportMic() {
   send({ type: 'mt:mic-selected', deviceId: track?.getSettings?.().deviceId || null, label: micLabel, followsMeet: micFollowsMeet, muted: micMuted });
 }
 
+// Set while Stop tears the recorder down: a mic switch that finishes meanwhile must not
+// wire a new track in (it would stay live until the browser notices).
+let releasingCapture = false;
+// A mic switch also belongs to the capture it started in: the offscreen document can outlive
+// one recording (a decode job), and a late switch must not replace the next recording's mic.
+let captureGeneration = 0;
+
 // Meet switched mic: reopen ours on the same device and re-wire it into the mix.
 async function switchMicTo(label) {
   if (!micStream || !audioContext || !workletNode || !label) return;
   if (bareLabel(label) === bareLabel(micLabel)) return;
+  const generation = captureGeneration;
   const id = await deviceIdForLabel(label);
-  if (!id) return;
+  if (!id || generation !== captureGeneration || releasingCapture) return;
   let next;
   try { next = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_CONSTRAINTS, deviceId: { exact: id } }, video: false }); }
   catch (err) { send({ type: MSG.CAPTURE_ERROR, error: `switching mic to "${label}" failed: ${err?.message || err}` }); return; }
-  if (!audioContext || !workletNode) { next.getTracks().forEach((t) => t.stop()); return; } // stopped meanwhile
+  if (generation !== captureGeneration || releasingCapture || !audioContext || !workletNode) { next.getTracks().forEach((t) => t.stop()); return; } // stopped, or another recording started meanwhile
   try { micSource?.disconnect(); } catch { /* ignore */ }
   try { micStream?.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
   micStream = next;
@@ -165,6 +173,7 @@ function send(message) { try { return chrome.runtime.sendMessage(message).catch(
 
 async function startCapture(opts) {
   await stopCapture(); // clean any prior state
+  captureGeneration++; // mic switches queued for the old capture are dropped
   sessionId = opts.sessionId;
   chunkSeconds = opts.chunkSeconds || 10;
   streamLive = opts.recordMode !== 'record-only';
@@ -317,12 +326,17 @@ function stopCapture() {
 }
 
 async function stopCaptureOnce() {
+  releasingCapture = true;
   stopMeters();
   if (flushTimer) { clearInterval(flushTimer); flushTimer = null; }
   if (workletNode) workletNode.port.onmessage = null;
   if (opusRecorder && opusRecorder.state !== 'inactive') opusRecorder.stop();
   if (opusRecorder) await opusStopped;
   else flushRecordedWav(true);
+  // Release the microphone (and the tab) as soon as nothing more is captured: writing the
+  // recording and the last STT request can take long, and the mic indicator would stay on.
+  try { tabStream?.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+  try { micStream?.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
   await diskMessages;
   await flushAll();
 
@@ -356,6 +370,7 @@ async function stopCaptureOnce() {
   try { micStream?.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
   try { await audioContext?.close(); } catch { /* ignore */ }
   workletNode = null; tabSource = null; micSource = null; tabStream = null; micStream = null; audioContext = null;
+  releasingCapture = false;
   recorded = []; recordedSamples = 0; micLabel = null; micMuted = false;
 }
 

@@ -48,7 +48,7 @@ The helper answers only the extension IDs listed in its manifest. Chrome gives a
 The easy way: in the side panel, pick **Local CLI**, open **Set up the helper**, and copy the command. It downloads the installer and runs it, so there is nothing to download or unzip, and it already holds this copy's ID.
 
 1. Install Bun (1.4.4 or newer). Install `codex`, `claude` or `gemini` and sign in.
-2. Run the installer in a terminal where the CLI works: the helper keeps that terminal's `PATH`. It needs no admin rights. `<release>` is `https://raw.githubusercontent.com/<githubRepo>/<branch>/release`, from `release.json`.
+2. Run the installer in a terminal where the CLI works. The helper keeps that terminal's `PATH` and needs no admin rights. In the commands below, `<release>` is `https://github.com/<githubRepo>/releases/download/<helperRelease>`. Both values come from `release.json`. With an empty `helperRelease`, use `https://raw.githubusercontent.com/<githubRepo>/<branch>/release`.
    - **Linux / macOS** (Chrome, Chromium, Vivaldi, Edge, Brave and Firefox):
      ```sh
      curl -fsSL <release>/install-helper.sh | sh                        # store ID + unpacked copies it finds

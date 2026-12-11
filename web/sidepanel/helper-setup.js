@@ -48,7 +48,7 @@ export function attachHelperSetup({ api, toast, firefox = false }) {
     fill('command', helperCommand({ os, id: api.runtime.id, firefox }));
     fill('node-command', runtimeCommand({ os }));
     fill('where', os === 'win' ? 'Open PowerShell' : 'Open a terminal');
-    fill('script', os === 'win' ? HELPER_INSTALL_PS1 : HELPER_INSTALL_SH);
+    fill('script', HELPER_RELEASES);
     fill('download', HELPER_RELEASES);
   };
   show(/Win/i.test(navigator.platform) ? 'win' : ''); // right at once; getPlatformInfo confirms

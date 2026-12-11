@@ -1,6 +1,6 @@
 # Leka Meet Privacy Policy
 
-_Last updated: 2026-12-09. Applies to Leka Meet for Chrome (and other Chromium browsers) and Leka Meet for Firefox._
+_Last updated: 2026-12-11. Applies to Leka Meet for Chrome (and other Chromium browsers) and Leka Meet for Firefox._
 
 **Leka Meet's developer receives none of your data.** The extension has no account, no server, no analytics, no telemetry and no remotely loaded code. Meeting records are saved on your device. When you use AI features, the configured AI or speech-to-text service receives the data needed for the request.
 
@@ -10,7 +10,7 @@ _Last updated: 2026-12-09. Applies to Leka Meet for Chrome (and other Chromium b
 |---|---|---|
 | **Meeting captions and Teams transcript history** shown in the meeting tab (speaker names, speech and displayed timestamps) | On your device | To your chosen AI service, to tidy speaker names and write the summary |
 | **Google Meet chat** (when chat capture is enabled) | Message text, sender names and available message times are kept with the meeting transcript | Chat can be included with the text sent to your chosen AI service for a summary |
-| **Meeting audio and your microphone** (Chrome only, and only if you pick the "Microphone + tab audio" source) | On your device, as an original recording until you delete it | Live transcription sends audio during the call. Record-only mode sends audio after the meeting if automatic summaries are on, or when you request transcription. |
+| **Meeting audio and your microphone** (Chrome only, and only if you pick the "Microphone + tab audio" source, or "Microphone only" for an in-person meeting) | On your device, as an original recording until you delete it | Live transcription sends audio during the call. Record-only mode sends audio after the meeting if automatic summaries are on, or when you request transcription. In-person meetings send only your microphone audio, and never to the developer. |
 | **Transcripts and summaries** | On your device: the current meeting and all archived sessions (Past sessions) | To your chosen AI service, to clean up or summarize them |
 | **Meeting details** from recorded sessions, including the tab title, start and end times, Google Meet code when available, and participant names | On your device | Summaries can send the meeting title and participant names along with the transcript |
 | **API keys** you enter | In local extension storage. In Chrome, unticking "Remember key on this device" makes newly entered keys session-only. Use "Clear saved key" to remove a previously saved copy. Keys are never synced | With requests to the configured provider endpoint |
@@ -35,7 +35,7 @@ The Leka Meet helper is a small program you can install separately on your compu
 
 - **Meeting site access** covers Google Meet at `meet.google.com` and Teams on the web at `teams.cloud.microsoft` and `teams.microsoft.com/v2/`. Leka Meet checks the tab address to identify the call. Past sessions keeps details about meetings you record. Leka Meet does not request your browser history.
 - **Scripting** lets the extension attach its bundled reader when you start transcription in an already-open Google Meet or Microsoft Teams tab. It can then read captions still on screen and follow new ones without refreshing the call. On Google Meet, the bundled chat reader also supports optional chat capture.
-- **Tab audio and microphone** (Chrome): only for the "Microphone + tab audio" source, after you allow it.
+- **Tab audio and microphone** (Chrome): only for the "Microphone + tab audio" source, or the microphone alone for an in-person meeting, after you allow it. Listing your microphones may briefly open the microphone when permission is needed, and release it at once.
 - **Captions in Chrome**: if captions stay off, turn them on in your meeting’s caption controls.
 - **Other websites** (optional): the host of each AI service you configure, asked when you save its settings.
 - **Downloads** (Firefox): to save transcripts and summaries to your Downloads folder.

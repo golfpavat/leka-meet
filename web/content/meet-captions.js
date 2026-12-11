@@ -443,13 +443,45 @@
     try { chrome.runtime.sendMessage({ type: MSG.MEETING_ENDED, reason }); } catch { /* ignore */ }
   }
 
+  // The end screen's text: what is visible, and not what is only talk (captions and the
+  // transcript history can say "call ended" while the call goes on).
+  function endedTextIn(doc) {
+    if (!doc?.body) return false;
+    const region = teams ? teams.findRegion([doc]) : doc === document ? findCaptionRegion() : null;
+    const skip = [region, teams?.findHistory([doc])].filter((root) => root && root !== doc && root !== doc.body && root !== doc.documentElement);
+    // No usable caption wrapper: leave out caption-looking pieces one by one.
+    const captionish = (el) => /caption|subtitle|transcript/i.test([el.getAttribute?.('aria-label'), el.getAttribute?.('data-tid'), typeof el.className === 'string' ? el.className : ''].filter(Boolean).join(' '));
+    const visible = (el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0);
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          // rejecting an element prunes its whole subtree: a long transcript costs one call
+          if (skip.some((root) => root === node || root.contains(node))) return NodeFilter.FILTER_REJECT;
+          if (!skip.length && captionish(node)) return NodeFilter.FILTER_REJECT;
+          return visible(node) ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT;
+        }
+        return node.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    let text = '';
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      text += n.data + ' ';
+      if (text.length > 4000) break;
+    }
+    return ENDED_TEXT.test(text);
+  }
+
   function checkCallEnded() {
     // Teams can host consecutive calls without reloading the document.
     if (teams && endedSent && inCallUi()) { endedSent = false; wasInCall = false; tracker.clear(); }
     if (endedSent) return;
+    // The call's end screen, wherever the call moved to: in picture-in-picture its document is
+    // read like the main one (Teams keeps the PiP window open after the meeting ends). Checked
+    // before the in-call UI: a transcript pane may still be in the page after the call.
+    if (wasInCall && endedTextIn(pipDocument())) { reportEnded('call-ended'); return; }
     if (inCallUi() || (teams && historyPanel)) { wasInCall = true; leaveGoneSince = 0; return; }
     if (!wasInCall) return; // still in the lobby / pre-join screen
-    if (!teams && ENDED_TEXT.test((document.body?.innerText || '').slice(0, 4000))) { reportEnded('call-ended'); return; }
+    if (!teams && endedTextIn(document)) { reportEnded('call-ended'); return; }
     // reading email in another tab, or the call in picture-in-picture: not an end
     if (document.visibilityState !== 'visible' || pipDocument() || Date.now() < returningFromPipUntil) { leaveGoneSince = 0; return; }
     if (!leaveGoneSince) leaveGoneSince = Date.now();

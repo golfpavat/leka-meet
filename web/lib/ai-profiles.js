@@ -1,6 +1,7 @@
 // Saved AI models ("profiles"): named provider + endpoint + model, kept in settings.aiProfiles.
-// Past sessions can summarize or clean again with any of them; Settings' own provider stays
-// the default for automatic work. A profile's key is stored like the provider keys, under
+// Past sessions can summarize or clean again with any of them, and Settings picks one as
+// the default for summaries (settings.summaryAiProfile), which automatic speaker cleanup
+// also uses - even when only cleanup runs. The main provider stays the default otherwise. A profile's key is stored like the provider keys, under
 // "profile:<id>", and never shown to pages.
 // Shared by web/ and web-firefox/ (keep byte-identical).
 

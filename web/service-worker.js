@@ -7,11 +7,11 @@ import { meetingSite, canContinueMeeting } from './lib/meeting-sites.js';
 // Service worker: source of truth. MV3 service workers are ephemeral, so ALL
 // durable state lives in chrome.storage; nothing important is kept in globals.
 
-import { MSG, SOURCE, DEFAULT_SETTINGS, PROVIDER_DEFAULTS, NATIVE_HOST_NAME, makeSegment, summaryTextSize } from './lib/types.js';
+import { MSG, SOURCE, isAudioSource, STT_PROVIDERS, DEFAULT_SETTINGS, PROVIDER_DEFAULTS, NATIVE_HOST_NAME, makeSegment, summaryTextSize } from './lib/types.js';
 import { meetingTitleText } from './lib/naming.js';
 import { createSessionEditor } from './lib/session-edit.js';
 import { APP_NAME } from './lib/brand.js';
-import { llmComplete, transcribeAudioWav, pingNativeHost } from './lib/providers.js';
+import { llmComplete, transcribeAudioWav, pingNativeHost, canCallProvider } from './lib/providers.js';
 import { mergeCaptionEvent } from './lib/captions.js';
 import { cleanSpeakerPrompt, summaryPrompt, parseJsonLoose } from './lib/prompts.js';
 import { applyTemplateChange, resolveTemplate, sanitizeTemplate, LIMITS as TEMPLATE_LIMITS } from './lib/templates.js';
@@ -39,7 +39,10 @@ const OFFSCREEN_URL = 'offscreen/offscreen.html';
 
 async function getSettings() {
   const { [STORAGE_KEYS.SETTINGS]: saved } = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
-  return { ...DEFAULT_SETTINGS, ...(saved || {}), providers: { ...(saved?.providers || {}) } };
+  const settings = { ...DEFAULT_SETTINGS, ...(saved || {}), providers: { ...(saved?.providers || {}) } };
+  // a saved model that was deleted meanwhile: summaries go back to the AI provider
+  if (settings.summaryAiProfile && !(settings.aiProfiles || []).some((p) => p.id === settings.summaryAiProfile)) settings.summaryAiProfile = '';
+  return settings;
 }
 
 async function getProviderKeys() {
@@ -93,13 +96,15 @@ async function startSession({ source, meetingCode, title, tabId }) {
   // prevent double-start / "Cannot capture a tab with an active stream"
   await stopCapture().catch(() => {});
   const settings = await getSettings();
+  const kind = source || settings.source;
+  const inPerson = kind === SOURCE.MIC; // a meeting in the same room: the microphone, no tab
   const session = {
     id: crypto.randomUUID(),
-    meetingCode: meetingCode || null,
-    title: meetingTitleText(title) || null,
-    tabId: tabId ?? null,
-    source: source || settings.source,
-    recordMode: (source || settings.source) === SOURCE.TAB_AUDIO ? (settings.recordMode || 'live') : null,
+    meetingCode: inPerson ? null : meetingCode || null,
+    title: meetingTitleText(title) || (inPerson ? 'In-person meeting' : null),
+    tabId: inPerson ? null : tabId ?? null,
+    source: kind,
+    recordMode: isAudioSource(kind) ? (settings.recordMode || 'live') : null,
     startedAt: new Date().toISOString(),
     endedAt: null,
     participants: [],
@@ -115,9 +120,9 @@ async function startSession({ source, meetingCode, title, tabId }) {
     await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: session });
   });
 
-  if (session.source === SOURCE.TAB_AUDIO) {
+  if (isAudioSource(session.source)) {
     try {
-      await startAudioCapture(session.tabId);
+      await startAudioCapture(session.tabId, session.source);
     } catch (err) {
       session.status = 'error';
       session.error = String(err?.message || err);
@@ -394,7 +399,8 @@ const editSession = createSessionEditor({
 });
 
 // Validate, then run in the background. Returns at once; progress lands in session.post.
-async function processSession(id, steps, { waitForRecordingMs = 0, template = null, language = undefined, profile = '' } = {}) {
+// profile: a saved model id, '' for the AI provider, or undefined for the default in Settings.
+async function processSession(id, steps, { waitForRecordingMs = 0, template = null, language = undefined, profile } = {}) {
   const wanted = STEP_ORDER.filter((x) => (steps || []).includes(x));
   if (!wanted.length) throw new Error('Nothing to do: choose transcribe, clean or summarize.');
   const s = await loadSession(id);
@@ -406,8 +412,10 @@ async function processSession(id, steps, { waitForRecordingMs = 0, template = nu
   return { started: true, steps: wanted };
 }
 
-async function runProcess(id, steps, waitForRecordingMs, template = null, language = undefined, profile = '') {
+async function runProcess(id, steps, waitForRecordingMs, template = null, language = undefined, profile) {
   try {
+    // nothing picked for this run: the default model for summaries in Settings
+    const profileChoice = profile === undefined ? (await getSettings()).summaryAiProfile || '' : profile;
     if (steps.includes('transcribe')) {
       if (!(await hasRecording(id).catch(() => false)) && waitForRecordingMs > 0) {
         await setPost(id, { step: 'waiting-recording' });
@@ -429,16 +437,16 @@ async function runProcess(id, steps, waitForRecordingMs, template = null, langua
         throw new Error(`${sttError}. Press Transcribe again.`);
       }
       if (!segments.length) throw new Error('The recording produced no speech. Check that it has audio.');
-      await updateSession(id, (s) => { s.segments = reapplyTerms(segments, s.corrections); s.cleaned = null; s.sttError = null; s.cleanedStale = false; }); // the user's text fixes still apply
+      await updateSession(id, (s) => { s.segments = reapplyTerms(segments, s.corrections); s.cleaned = null; s.sttError = s.sttPending = null; s.cleanedStale = false; }); // the user's text fixes still apply
     }
     if (steps.includes('clean')) {
       await setPost(id, { step: 'cleaning' });
-      const cleaned = await cleanSessionText(await loadSession(id), profile);
+      const cleaned = await cleanSessionText(await loadSession(id), profileChoice);
       await updateSession(id, (s) => { s.cleaned = cleaned; s.cleanedStale = false; });
     }
     if (steps.includes('summarize')) {
       await setPost(id, { step: 'summarizing' });
-      const summary = await summarizeSessionText(await loadSession(id), template, language, profile);
+      const summary = await summarizeSessionText(await loadSession(id), template, language, profileChoice);
       await updateSession(id, (s) => { s.summary = summary.text; s.summaryTemplate = summary.template; s.summaryLanguage = summary.language; s.summaryAi = summary.ai; s.summaryStale = false; });
     }
     await setPost(id, { step: 'done', steps });
@@ -453,13 +461,21 @@ async function autoProcess(id) {
   const settings = await getSettings();
   const s = await loadSession(id);
   if (!s || s.status !== 'stopped') return;
-  const recordOnly = s.source === SOURCE.TAB_AUDIO && s.recordMode === 'record-only';
+  const recordOnly = isAudioSource(s.source) && s.recordMode === 'record-only';
+  // Without a key (or a server of your own), the meeting is kept as it is: summarize later.
+  const ai = await aiFor(settings.summaryAiProfile || '').catch(() => null);
+  const canAi = !!ai && canCallProvider(ai.provider, ai.cfg, ai.apiKey);
+  const stt = recordOnly ? await sttProviderConfig().catch(() => null) : null;
+  const canStt = !!stt && STT_PROVIDERS.includes(stt.provider) && canCallProvider(stt.provider, stt.cfg, stt.apiKey);
   const steps = [];
-  if (recordOnly && settings.autoSummarize !== false) steps.push('transcribe');
-  if (settings.autoClean) steps.push('clean');
-  if (settings.autoSummarize !== false) steps.push('summarize');
+  if (recordOnly && settings.autoSummarize !== false && canStt) steps.push('transcribe');
+  if (settings.autoClean && canAi) steps.push('clean');
+  if (settings.autoSummarize !== false && canAi) steps.push('summarize');
   if (!steps.length) return;
   const hasText = (s.segments || []).some((x) => !x.provisional && x.text);
+  // Speech that was never transcribed (no STT yet): summarize it after transcribing it,
+  // not now as "nothing was said aloud".
+  if (!hasText && isAudioSource(s.source) && s.sttPending) return;
   if (!steps.includes('transcribe') && !hasText) {
     // nothing was said; a chat alone still gets its summary
     if (!s.chat?.length || !steps.includes('summarize')) return;
@@ -494,11 +510,15 @@ function serial(fn) { const p = sessionQueue.then(fn, fn); sessionQueue = p.catc
 
 // ---------- meeting chat (content/meet-chat.js, lib/chat.js) ----------
 
+// Tab events (chat, captions, Meet's mic, page audio) belong to the session's own tab.
+// A microphone session has none, so it never takes them from another tab.
+const fromSessionTab = (session, tabId) => tabId != null && session.tabId === tabId;
+
 // New messages from the Meet tab that is being recorded.
 async function onChatEvent(messages, tabId) {
   const session = await getActiveSession();
   if (!session || session.status !== 'recording' || !Array.isArray(messages) || !messages.length) return;
-  if (session.tabId != null && tabId != null && tabId !== session.tabId) return; // another Meet tab
+  if (!fromSessionTab(session, tabId)) return; // another Meet tab, or none
   if ((await getSettings()).captureChat === false) return;
   const before = JSON.stringify(session.chat || []);
   session.chat = mergeChat(session.chat || [], messages.slice(0, 500), session.startedAt);
@@ -598,12 +618,13 @@ async function onMeetingInfo(info, tabId) {
 
 // ---------- audio / STT ----------
 
-async function startAudioCapture(tabId) {
+async function startAudioCapture(tabId, source = SOURCE.TAB_AUDIO) {
   const settings = await getSettings();
   await ensureOffscreen(true);
+  const micOnly = source === SOURCE.MIC; // an in-person meeting: no tab, just the microphone
   let streamId = null;
   let pageAudio = false;
-  if (settings.captureTab !== false) {
+  if (!micOnly && settings.captureTab !== false) {
     if (tabId == null) throw new Error('No tab to capture. Open the meeting in the active tab.');
     try {
       streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
@@ -617,7 +638,7 @@ async function startAudioCapture(tabId) {
   const session = await getActiveSession();
   // Meet's current mic + muted state, straight from the Meet tab
   let meetMic = null;
-  if (tabId != null) { try { meetMic = await chrome.tabs.sendMessage(tabId, { type: 'mt:get-mic-state' }); } catch { /* content not ready */ } }
+  if (!micOnly && tabId != null) { try { meetMic = await chrome.tabs.sendMessage(tabId, { type: 'mt:get-mic-state' }); } catch { /* content not ready */ } }
   const request = {
     type: MSG.START_CAPTURE,
     streamId,
@@ -626,11 +647,11 @@ async function startAudioCapture(tabId) {
     recordMode: settings.recordMode || 'live',
     recordFormat: settings.recordFormat,
     streamToDisk: settings.streamToDisk === true,
-    captureMic: settings.captureMic !== false,   // record microphone too
-    captureTab: settings.captureTab !== false,
+    captureMic: micOnly || settings.captureMic !== false,   // record microphone too
+    captureTab: !micOnly && settings.captureTab !== false,
     micDeviceId: settings.micDeviceId || '',     // manual override; '' = follow Meet
-    meetMicLabel: settings.micDeviceId ? null : (meetMic?.label || null),
-    meetMicMuted: settings.followMeetMute !== false && typeof meetMic?.muted === 'boolean' ? meetMic.muted : null,
+    meetMicLabel: micOnly || settings.micDeviceId ? null : (meetMic?.label || null),
+    meetMicMuted: !micOnly && settings.followMeetMute !== false && typeof meetMic?.muted === 'boolean' ? meetMic.muted : null,
     pageAudio,
   };
   let capture = await chrome.runtime.sendMessage(request);
@@ -704,6 +725,12 @@ async function processAudioChunk(msg) {
   if (!session || session.status !== 'recording') return;
   if (msg.sessionId && msg.sessionId !== session.id) return; // a chunk from an older recorder
   const { provider, cfg, apiKey, settings } = await sttProviderConfig();
+  if (!STT_PROVIDERS.includes(provider) || !canCallProvider(provider, cfg, apiKey)) {
+    // No speech-to-text yet (no key, or an AI provider that cannot hear audio): keep
+    // recording (the audio is saved) and transcribe it later from Past sessions.
+    await commitActive(session.id, (cur) => { cur.sttPending = true; if (cur.sttError) cur.sttError = null; });
+    return;
+  }
   let result;
   try {
     result = await transcribeAudioWav({ provider, cfg, apiKey, wavBase64: msg.wavBase64, language: settings.sttLanguage, offsetMs: msg.offsetMs || 0 });
@@ -713,8 +740,8 @@ async function processAudioChunk(msg) {
     await commitActive(session.id, (cur) => { cur.sttError = sttError; });
     return;
   }
-  if (!result || !result.text) { await commitActive(session.id, (cur) => { if (cur.sttError) cur.sttError = null; }); return; }
-  const source = SOURCE.TAB_AUDIO;
+  if (!result || !result.text) { await commitActive(session.id, (cur) => { cur.sttError = cur.sttPending = null; }); return; }
+  const source = isAudioSource(session.source) ? session.source : SOURCE.TAB_AUDIO;
   const newSegments = (result.segments && result.segments.length
     ? result.segments.map((s) => makeSegment({
         speaker: s.speaker || result.speaker || 'Speaker',
@@ -727,6 +754,7 @@ async function processAudioChunk(msg) {
   // Under the lock, so a caption event can't overwrite these segments. Safe: stopFlow()
   // drains this queue without holding the lock.
   await commitActive(session.id, (cur) => {
+    if (cur.sttPending) cur.sttPending = false; // it works again
     cur.segments.push(...newSegments.filter((s) => s.text));
     cur.sttError = null;
   });
@@ -782,7 +810,7 @@ async function onPageAudioStatus(msg, tabId) {
   const session = await getActiveSession();
   if (!session || session.status !== 'recording') return;
   if (msg.sessionId && msg.sessionId !== session.id) return; // a status from an older recorder
-  if (session.tabId != null && tabId != null && session.tabId !== tabId) return;
+  if (!fromSessionTab(session, tabId)) return;
   const { attached, pcs, players, graph, ctx, kind, posted } = msg.status || {};
   const prev = session.pageAudio;
   const same = prev && prev.attached === attached && prev.pcs === pcs && prev.players === players && prev.graph === graph && prev.ctx === ctx && prev.kind === kind;
@@ -798,7 +826,7 @@ async function onMeetMicState(msg, tabId) {
   const mic = { label: msg.label || null, muted: typeof msg.muted === 'boolean' ? msg.muted : null };
   const session = await getActiveSession();
   if (!session || session.status !== 'recording') return;
-  if (session.tabId != null && tabId != null && session.tabId !== tabId) return;
+  if (!fromSessionTab(session, tabId)) return;
   if (JSON.stringify(session.meetMic || null) !== JSON.stringify(mic)) {
     session.meetMic = mic;
     await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_SESSION]: session });
@@ -834,6 +862,8 @@ async function transcribeRecording() {
 const LATER_CHUNK_SECONDS = 60;
 async function transcribeSavedRecording(id, rec, onProgress) {
   const config = await sttProviderConfig();
+  const saved = await loadSession(id);
+  const source = isAudioSource(saved?.source) ? saved.source : SOURCE.TAB_AUDIO; // an attached recording is audio
   const { bytes, mime, ext } = recordingBytes(rec);
   if (ext === 'wav') {
     const decoded = wavToFloat32(bytes);
@@ -842,10 +872,10 @@ async function transcribeSavedRecording(id, rec, onProgress) {
     return transcribeParts(config, chunks.length, i => ({
       wavBase64: bufferToBase64(encodeWav(chunks[i], sampleRate)),
       durationMs: Math.round(chunks[i].length / sampleRate * 1000),
-    }), onProgress);
+    }), onProgress, source);
   }
   if (config.provider !== 'gemini' && bytes.byteLength <= 24_000_000) {
-    return transcribeParts(config, 1, () => ({ bytes, mime, filename: `recording.${ext}`, durationMs: rec.durationMs }), onProgress);
+    return transcribeParts(config, 1, () => ({ bytes, mime, filename: `recording.${ext}`, durationMs: rec.durationMs }), onProgress, source);
   }
   const decode = async action => {
     const reply = await chrome.runtime.sendMessage({ type: MSG.DECODE_RECORDING, id, ...action });
@@ -855,13 +885,13 @@ async function transcribeSavedRecording(id, rec, onProgress) {
   await ensureOffscreen(false);
   try {
     const { total } = await decode({ action: 'open', seconds: LATER_CHUNK_SECONDS });
-    return await transcribeParts(config, total, index => decode({ action: 'chunk', index }), onProgress);
+    return await transcribeParts(config, total, index => decode({ action: 'chunk', index }), onProgress, source);
   } finally {
     try { await decode({ action: 'close' }); } finally { await releaseOffscreen(false); }
   }
 }
 
-async function transcribeParts({ provider, cfg, apiKey, settings }, total, getPart, onProgress) {
+async function transcribeParts({ provider, cfg, apiKey, settings }, total, getPart, onProgress, source = SOURCE.TAB_AUDIO) {
   const segments = [];
   let sttError = null; let failed = 0;
   let offsetMs = 0;
@@ -872,8 +902,8 @@ async function transcribeParts({ provider, cfg, apiKey, settings }, total, getPa
       const result = await transcribeAudioWav({ provider, cfg, apiKey, ...audio, language: settings.sttLanguage, offsetMs });
       if (result?.text) {
         const segs = result.segments?.length
-          ? result.segments.map((sg) => makeSegment({ speaker: sg.speaker || result.speaker || 'Speaker', text: sg.text, startMs: offsetMs + (sg.startMs || 0), endMs: offsetMs + (sg.endMs || 0), source: SOURCE.TAB_AUDIO }))
-          : [makeSegment({ speaker: result.speaker || 'Speaker', text: result.text, startMs: offsetMs, endMs: offsetMs + durationMs, source: SOURCE.TAB_AUDIO })];
+          ? result.segments.map((sg) => makeSegment({ speaker: sg.speaker || result.speaker || 'Speaker', text: sg.text, startMs: offsetMs + (sg.startMs || 0), endMs: offsetMs + (sg.endMs || 0), source }))
+          : [makeSegment({ speaker: result.speaker || 'Speaker', text: result.text, startMs: offsetMs, endMs: offsetMs + durationMs, source })];
         segments.push(...segs.filter((x) => x.text));
       }
     } catch (err) {
@@ -954,10 +984,12 @@ async function cleanSessionText(session, profileId = '') {
 }
 
 // language: a lib/languages.js code chosen for this summary; undefined = the one in settings.
-async function summarizeSessionText(session, templateId = null, language = undefined, profileId = '') {
+async function summarizeSessionText(session, templateId = null, language = undefined, profileId = undefined) {
   if (!session) throw new Error('Session not found. It may have been deleted.');
   const settings = await getSettings();
-  const { provider, cfg, apiKey, used } = await aiFor(profileId);
+  // no model asked for: the default for summaries in Settings ('' = the AI provider)
+  const chosen = profileId === undefined ? settings.summaryAiProfile || '' : profileId;
+  const { provider, cfg, apiKey, used } = await aiFor(chosen);
   const source = session.cleaned?.segments?.length
     ? session.cleaned.segments.map((s) => `${s.speaker}: ${s.text}`).join('\n')
     : transcriptText(session);
@@ -1034,6 +1066,7 @@ async function setSettings(patch, templateChange, summarySizeStep) {
   } else if ('summaryTextSize' in patch) next.summaryTextSize = summaryTextSize(patch.summaryTextSize);
   if ('summaryLanguage' in patch && !isLanguage(patch.summaryLanguage)) next.summaryLanguage = current.summaryLanguage || ''; // known languages only
   next.aiProfiles = current.aiProfiles || []; // saved models change only through SAVE_AI_PROFILE / DELETE_AI_PROFILE
+  if ('summaryAiProfile' in patch) next.summaryAiProfile = next.aiProfiles.some((p) => p.id === patch.summaryAiProfile) ? patch.summaryAiProfile : ''; // known saved model, or the provider above
   await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: next });
   broadcastState();
   return next;
@@ -1050,7 +1083,9 @@ async function saveAiProfile(raw, key) {
 }
 async function deleteAiProfile(id) {
   const settings = await getSettings();
-  await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: { ...settings, aiProfiles: (settings.aiProfiles || []).filter((p) => p.id !== id) } });
+  const aiProfiles = (settings.aiProfiles || []).filter((p) => p.id !== id);
+  // the model summaries used by default is gone: fall back to the AI provider in the same write
+  await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: { ...settings, aiProfiles, summaryAiProfile: settings.summaryAiProfile === id ? '' : settings.summaryAiProfile } });
   await clearProviderKey(profileKeySlot(id));
   return { ok: true };
 }
@@ -1097,6 +1132,8 @@ async function clearSession(id = null) {
 async function onMeetingEnded(reason, tabId) {
   const session = await getActiveSession();
   if (!session || session.status !== 'recording') return null;
+  // an in-person meeting has no meeting tab: only the user ends it
+  if (session.source === SOURCE.MIC) return null;
   if (session.tabId != null && tabId != null && session.tabId !== tabId) return null;
   if (session.tabId == null && reason !== 'call-ended' && reason !== 'call-ui-gone') return null;
   session.endReason = reason;
@@ -1239,7 +1276,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       respond(deleteSession(msg.id));
       return true;
     case MSG.PROCESS_SESSION:
-      respond(processSession(msg.id, msg.steps, { template: typeof msg.template === 'string' ? msg.template : null, language: typeof msg.language === 'string' ? msg.language : undefined, profile: typeof msg.profile === 'string' ? msg.profile : '' }));
+      respond(processSession(msg.id, msg.steps, { template: typeof msg.template === 'string' ? msg.template : null, language: typeof msg.language === 'string' ? msg.language : undefined, profile: typeof msg.profile === 'string' ? msg.profile : undefined }));
       return true;
     case MSG.EXPORT_SESSION:
       respond(exportTranscript(msg.format || 'txt', msg.id));
@@ -1307,6 +1344,8 @@ chrome.commands?.onCommand.addListener(async (command, tab) => {
   const site = meetingSite(tab?.url);
   if (!site) return;
   const settings = await getSettings();
+  // an in-person meeting asks for the microphone in the panel, which a shortcut cannot show
+  if (settings.source === SOURCE.MIC) return;
   await startSession({ source: settings.source, tabId: tab.id, meetingCode: site.meetingCode, title: tab.title || site.provider });
 });
 
@@ -1325,7 +1364,7 @@ const startupReady = serial(async () => {
 // Steady (no blinking) and without the meeting's title, which would show in the toolbar.
 async function updateBadge(session) {
   const on = session?.status === 'recording';
-  const title = !on ? `Open ${APP_NAME}` : session.source === SOURCE.TAB_AUDIO ? `${APP_NAME}: recording meeting audio` : `${APP_NAME}: transcribing captions`;
+  const title = !on ? `Open ${APP_NAME}` : session.source === SOURCE.MIC ? `${APP_NAME}: recording microphone` : session.source === SOURCE.TAB_AUDIO ? `${APP_NAME}: recording meeting audio` : `${APP_NAME}: transcribing captions`;
   try {
     await Promise.all([
       chrome.action.setBadgeText({ text: on ? 'REC' : '' }),
