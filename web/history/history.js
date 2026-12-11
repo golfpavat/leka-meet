@@ -56,7 +56,7 @@ async function send(type, fields = {}) {
   const reply = await api.runtime.sendMessage({ type, ...fields });
   if (!reply) throw new Error('The session service did not reply.');
   // Folder actions reply { ok: false, reason, error? }: callers branch on reason, so keep it.
-  if (reply.error && !reply.reason) throw new Error(reply.error);
+  if (reply.error && !reply.reason) throw Object.assign(new Error(reply.error), { code: reply.code });
   return reply;
 }
 function el(tag, text, className) {
@@ -200,6 +200,10 @@ $('session-form').addEventListener('submit', async event => {
 function hashId() {
   try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; }
 }
+function removeSessionFromView(id) {
+  rows = rows.filter(row => row.id !== id);
+  if (hashId() === id) history.replaceState(history.state, '', location.pathname + location.search);
+}
 function disarm() {
   clearTimeout(deleteTimer); armedId = null; label($('delete'), 'Delete session');
 }
@@ -217,8 +221,18 @@ async function openSession(id, focus = false) {
   $('placeholder').textContent = id ? 'Loading meeting…' : 'Pick a meeting to see its summary and transcript.';
   list();
   if (!id) return;
-  const { session, hasRecording } = await send(MSG.GET_SESSION, { id });
+  let detail;
+  try {
+    detail = await send(MSG.GET_SESSION, { id });
+  } catch (err) {
+    if (version !== request) return;
+    if (err.code !== 'session-not-found') throw err;
+    // Another tab can delete the selection, and Back can revisit an old meeting link.
+    removeSessionFromView(id);
+    return openSession(selectedFromLocation(), focus);
+  }
   if (version !== request) return;
+  const { session, hasRecording } = detail;
   if (!session) throw feedbackError('Session unavailable', ['Choose another session from the list.']);
   if (!current) view = session.summary ? 'summary' : session.cleaned ? 'cleaned' : 'transcript';
   current = session; hasAudio = hasRecording;
@@ -734,21 +748,23 @@ async function deleteSavedFiles(s, mode) {
 }
 
 bind($('delete'), async () => {
-  const id = current.id;
+  const session = current;
+  const id = session.id;
   if (armedId !== id) {
     armedId = id;
-    if (current.savedFolder && helperCanTrash == null) await checkHelper();
+    if (session.savedFolder && helperCanTrash == null) await checkHelper();
+    if (armedId !== id) return false;
     armedMode = helperCanTrash ? 'trash' : 'permanent';
-    const filesText = !current.savedFolder ? '' : helperCanTrash ? 'move saved files to Trash' : 'saved files are deleted permanently';
+    const filesText = !session.savedFolder ? '' : helperCanTrash ? 'move saved files to Trash' : 'saved files are deleted permanently';
     label($('delete'), filesText ? `Press again: delete, ${filesText}` : 'Press again to delete');
     announce(filesText ? `Press again within three seconds to delete this session; its ${filesText.replace('saved files are', 'saved files will be')}.` : 'Press again within three seconds to delete this session and its recording.');
     deleteTimer = setTimeout(disarm, 3000);
     return false;
   }
   disarm();
-  const filesNote = await deleteSavedFiles(current, armedMode); // first: a failure keeps the session
+  const filesNote = await deleteSavedFiles(session, armedMode); // first: a failure keeps the session
   await send(MSG.DELETE_SESSION, { id });
-
+  removeSessionFromView(id);
   await refresh();
   fb.toast(filesNote ? `Session deleted · ${filesNote}` : 'Session deleted');
 });

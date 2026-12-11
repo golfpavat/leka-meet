@@ -72,7 +72,7 @@ export const MSG = Object.freeze({
   CAPTURE_ERROR: 'mt:capture-error',
   // past sessions (history page) — every call names a session by id
   LIST_SESSIONS: 'mt:list-sessions',       // -> { sessions: [summary rows], activeId }
-  GET_SESSION: 'mt:get-session',           // { id } -> { session, hasRecording }
+  GET_SESSION: 'mt:get-session',           // { id } -> { session, hasRecording } or { error, code: 'session-not-found' }
   DELETE_SESSION: 'mt:delete-session',     // { id } -> { deleted: true }
   PROCESS_SESSION: 'mt:process-session',   // { id, steps: ['transcribe'|'clean'|'summarize'] } -> { started: true }
   EXPORT_SESSION: 'mt:export-session',     // { id, format } -> { filename, mime, text }

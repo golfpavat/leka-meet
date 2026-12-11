@@ -273,7 +273,7 @@ async function listSessions(options = {}) {
 
 async function getSessionById(id) {
   const s = await loadSession(id);
-  if (!s) throw new Error('Session not found. It may have been deleted.');
+  if (!s) return { code: 'session-not-found', error: 'Session not found. It may have been deleted.' };
   return { session: { ...archivable(s), participants: cleanParticipants(s.participants) }, hasRecording: await hasRecording(id).catch(() => false) };
 }
 
